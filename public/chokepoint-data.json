@@ -1,0 +1,4503 @@
+{
+  "_readme": "Canonical gameplay rules, bundled as the offline fallback and fetched at startup. See docs/rules.md for the validated schema. Changes apply to new games; saves and relay rooms freeze their rules.",
+  "version": 15,
+  "aiConfig": {
+    "wildGambitChancePct": 18,
+    "grudgeRetaliationThreshold": 14,
+    "hardcorePowerGap": 10,
+    "homeReliefChancePct": 75,
+    "lowStabilityThreshold": 38,
+    "blackSwanChancePct": 28,
+    "gambits": [
+      [
+        "proxy",
+        "espionage"
+      ],
+      [
+        "sanction",
+        "blockade"
+      ],
+      [
+        "escort",
+        "pact"
+      ],
+      [
+        "mobilize",
+        "blockade"
+      ],
+      [
+        "invest",
+        "mobilize"
+      ]
+    ],
+    "decisionNoiseStandard": 10,
+    "decisionNoiseHardcore": 3,
+    "decisionNoiseChaos": 20,
+    "forecastWeight": 6,
+    "alliancePenalty": 18,
+    "reserveTreasury": 20
+  },
+  "cableTwists": [
+    {
+      "maxRoll": 22,
+      "title": "OUTCOME TWIST · MARKET WINDFALL",
+      "text": "Insurers rewarded your decisive cable (+4 Treasury).",
+      "d": {
+        "treasury": 4
+      }
+    },
+    {
+      "maxRoll": 40,
+      "title": "OUTCOME TWIST · CABLE LEAKED",
+      "text": "Press leak spun your wire harshly (−3 Credibility, +4 Tension).",
+      "d": {
+        "cred": -3,
+        "tension": 4
+      }
+    },
+    {
+      "maxRoll": 56,
+      "title": "OUTCOME TWIST · INFORMANT TIP",
+      "text": "Naval attaché passed bonus signals (+3 Intel).",
+      "d": {
+        "intel": 3
+      }
+    },
+    {
+      "maxRoll": 68,
+      "title": "OUTCOME TWIST · DOMESTIC RALLY",
+      "text": "Public approval surged behind your chair (+3 Stability).",
+      "d": {
+        "stability": 3
+      }
+    },
+    {
+      "maxRoll": 75,
+      "title": "OUTCOME TWIST · LEGAL CHALLENGE",
+      "text": "An injunction delays implementation (-2 Influence).",
+      "d": {
+        "influence": -2
+      }
+    },
+    {
+      "maxRoll": 81,
+      "title": "OUTCOME TWIST · CIVILIAN OBSERVERS",
+      "text": "Independent observers verify the operation (+2 Credibility).",
+      "d": {
+        "cred": 2
+      }
+    },
+    {
+      "maxRoll": 86,
+      "title": "OUTCOME TWIST · LOGISTICS OVERRUN",
+      "text": "Urgent transport exceeds its budget (-3 Treasury).",
+      "d": {
+        "treasury": -3
+      }
+    },
+    {
+      "maxRoll": 90,
+      "title": "OUTCOME TWIST · QUIET HOTLINE",
+      "text": "A direct clarification cools the dispute (-3 Tension).",
+      "d": {
+        "tension": -3
+      }
+    }
+  ],
+  "causalRules": {
+    "superpowerVengeance": {
+      "minTurnDelay": 2,
+      "topRankCutoff": 3,
+      "treasuryDelta": -5,
+      "influenceDelta": -3
+    },
+    "coalitionDividend": {
+      "minTurnDelay": 2,
+      "topRankCutoff": 3,
+      "treasuryDelta": 5,
+      "influenceDelta": 2
+    },
+    "whistleblowerChancePct": 35,
+    "insuranceBacklashChancePct": 40,
+    "armsRaceHawkThreshold": 3,
+    "whistleblowerCredDelta": -4,
+    "insuranceTreasuryDelta": -4,
+    "armsRaceTensionDelta": 6
+  },
+  "blackSwans": [
+    {
+      "id": "SW_TYPHOON",
+      "title": "BLACK SWAN · SUPER-TYPHOON",
+      "text": "Storm conditions disrupt a randomly selected route.",
+      "weight": 2,
+      "cooldownTurns": 3,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "RANDOM",
+          "delta": [
+            -6,
+            -3
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SW_BOOM",
+      "title": "BLACK SWAN · RESTOCKING SURGE",
+      "text": "Global restocking lifts every treasury.",
+      "weight": 2,
+      "cooldownTurns": 2,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "treasury": [
+              2,
+              4
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "SW_LEAK",
+      "title": "BLACK SWAN · DIPLOMATIC LEAK",
+      "text": "A public archive gives every intelligence service fresh material.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "intel": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "SW_MUTINY",
+      "title": "BLACK SWAN · SHADOW FLEET FIRE",
+      "text": "A dark tanker explosion rattles insurers.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {
+        "minTension": 35
+      },
+      "effects": [
+        {
+          "type": "TENSION",
+          "delta": [
+            4,
+            7
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SW_DETENTE",
+      "title": "BLACK SWAN · GENEVA BACKCHANNEL",
+      "text": "Merchant ceasefire restores confidence in every capital.",
+      "weight": 2,
+      "cooldownTurns": 3,
+      "conditions": {
+        "minTension": 55
+      },
+      "effects": [
+        {
+          "type": "TENSION",
+          "delta": [
+            -8,
+            -5
+          ]
+        },
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "stability": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "SW_DROUGHT",
+      "title": "BLACK SWAN · CANAL DROUGHT",
+      "text": "Low water restricts Panama transit.",
+      "weight": 1,
+      "cooldownTurns": 4,
+      "conditions": {
+        "minTurn": 3
+      },
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "panama",
+          "delta": [
+            -5,
+            -2
+          ]
+        }
+      ]
+    },
+    {
+      "id": "SW_REPAIR",
+      "title": "BLACK SWAN · REPAIR CORRIDOR",
+      "text": "Engineers restore extra capacity on the most damaged route.",
+      "weight": 2,
+      "cooldownTurns": 3,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "LOWEST",
+          "delta": [
+            3,
+            5
+          ]
+        },
+        {
+          "type": "TENSION",
+          "delta": -2
+        }
+      ]
+    },
+    {
+      "id": "SW_CREDIT",
+      "title": "BLACK SWAN · CREDIT FREEZE",
+      "text": "Emergency risk limits tighten global liquidity.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {
+        "minTension": 65
+      },
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "treasury": -3
+          }
+        },
+        {
+          "type": "TENSION",
+          "delta": 2
+        }
+      ]
+    },
+    {
+      "id": "SW_RESCUE",
+      "title": "BLACK SWAN · JOINT SEA RESCUE",
+      "text": "A joint rescue briefly breaks the escalation cycle.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {
+        "minTension": 45
+      },
+      "effects": [
+        {
+          "type": "TENSION",
+          "delta": -5
+        },
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "cred": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "SW_CONGESTION",
+      "title": "BLACK SWAN · PORT CONGESTION",
+      "text": "Overflow queues reduce throughput across all routes.",
+      "weight": 1,
+      "cooldownTurns": 4,
+      "conditions": {
+        "minTurn": 4
+      },
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "ALL",
+          "delta": -2
+        }
+      ]
+    },
+    {
+      "id": "SW_SENSOR",
+      "title": "BLACK SWAN · OPEN SENSOR NETWORK",
+      "text": "Shared civilian radar improves intelligence and commerce.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {
+        "maxTension": 65
+      },
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "intel": 1
+          }
+        },
+        {
+          "type": "TRADE",
+          "target": "RANDOM",
+          "delta": 3
+        }
+      ]
+    },
+    {
+      "id": "SW_STRIKE",
+      "title": "BLACK SWAN · DOCKWORKER STRIKE",
+      "text": "A labor stoppage disrupts the Suez approaches.",
+      "weight": 1,
+      "cooldownTurns": 4,
+      "conditions": {
+        "minTurn": 2
+      },
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "suez",
+          "delta": -4
+        }
+      ]
+    },
+    {
+      "id": "SW_AID",
+      "title": "BLACK SWAN · REGIONAL AID WINDOW",
+      "text": "Relief funding reaches capitals dependent on the most disrupted lane.",
+      "weight": 2,
+      "cooldownTurns": 3,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "AFFECTED",
+          "deltas": {
+            "stability": 3,
+            "treasury": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "SW_GRID",
+      "title": "BLACK SWAN · NAVIGATION OUTAGE",
+      "text": "A navigation network outage hits a random shipping route.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {},
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "RANDOM",
+          "delta": [
+            -5,
+            -2
+          ]
+        },
+        {
+          "type": "TENSION",
+          "delta": 2
+        }
+      ]
+    },
+    {
+      "id": "SW_TARIFF",
+      "title": "BLACK SWAN · TARIFF TRUCE",
+      "text": "A temporary tariff truce restores market access.",
+      "weight": 1,
+      "cooldownTurns": 3,
+      "conditions": {
+        "maxTension": 60
+      },
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "treasury": 2,
+            "influence": 1
+          }
+        },
+        {
+          "type": "TENSION",
+          "delta": -3
+        }
+      ]
+    },
+    {
+      "id": "SW_FUEL",
+      "title": "BLACK SWAN · EMERGENCY FUEL RELEASE",
+      "text": "Strategic reserves cushion disrupted shipping.",
+      "weight": 1,
+      "cooldownTurns": 4,
+      "conditions": {
+        "straitId": "hormuz",
+        "straitStatuses": [
+          "blockaded",
+          "contested"
+        ]
+      },
+      "effects": [
+        {
+          "type": "TRADE",
+          "target": "hormuz",
+          "delta": 4
+        },
+        {
+          "type": "STATS",
+          "target": "ALL",
+          "deltas": {
+            "treasury": 1
+          }
+        }
+      ]
+    }
+  ],
+  "ministries": [
+    {
+      "id": "treasury",
+      "name": "Treasury & Trade",
+      "color": "#2FD6B5",
+      "skill": "ECONOMY",
+      "chars": [
+        {
+          "id": "TR_VOGEL",
+          "name": "Dr. Clara Vogel",
+          "tag": "Sovereign Quant",
+          "perk": "Invest & Trade Pacts pay +3 extra Treasury; auto-hedges futures.",
+          "flaw": "16% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 16,
+          "bonus": {
+            "treasury": 4
+          },
+          "redPhone": "Emergency Liquidity (+8 TR, −2 STAB)",
+          "modifiers": {
+            "investTreasuryBonus": 3,
+            "pactTreasuryBonus": 3
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 8,
+                "stability": -2
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Freight futures hedged (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "TR_ALMANS",
+          "name": "Tariq Al-Mansoor",
+          "tag": "Maritime Broker",
+          "perk": "Home strait trade yields +3 bonus Treasury; wartime toll arbitrage.",
+          "flaw": "18% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 18,
+          "bonus": {
+            "treasury": 3
+          },
+          "redPhone": "Spot Cargo Squeeze (+6 TR, +4 TENS)",
+          "modifiers": {
+            "homeIncomeBonus": 3
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 6
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": 4
+            }
+          ],
+          "passives": [
+            {
+              "text": "Port brokerage collected (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Disrupted-lane arbitrage (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ],
+              "conditions": {
+                "anyBlockaded": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "TR_MEHTA",
+          "name": "Kavita Mehta",
+          "tag": "Austerity Hawk",
+          "perk": "All order costs reduced by 1 Treasury; trims state deficit.",
+          "flaw": "Austerity cuts cost 1 Stability on even turns; 10% compromise risk before protection.",
+          "risk": 10,
+          "bonus": {
+            "stability": -2
+          },
+          "redPhone": "Tariff Wall (+5 TR, −2 INF)",
+          "modifiers": {
+            "costAll": -1
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 5,
+                "influence": -2
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Overhead trimmed (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ],
+              "conditions": {
+                "turnParity": "ODD"
+              }
+            },
+            {
+              "text": "Austerity budget enforced (-1 Stability).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "stability": -1
+                  }
+                }
+              ],
+              "conditions": {
+                "turnParity": "EVEN"
+              }
+            }
+          ]
+        },
+        {
+          "id": "TR_CHENG",
+          "name": "Marcus Cheng",
+          "tag": "Shadow Banker",
+          "perk": "Sanctions you levy steal +4 Treasury directly into your coffers.",
+          "flaw": "22% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 22,
+          "bonus": {
+            "intel": 2
+          },
+          "redPhone": "Offshore Freeze (−6 rival TR, +5 TR)",
+          "modifiers": {
+            "sanctionIncome": 4
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 5
+              }
+            },
+            {
+              "type": "STATS",
+              "target": "RIVAL",
+              "deltas": {
+                "treasury": -6
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Offshore clearing settled (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "TR_SILVA",
+          "name": "Helena Silva",
+          "tag": "Industrialist",
+          "perk": "Invest grants +3 extra Stability; domestic factories buffer shocks.",
+          "flaw": "Supply bottlenecks cost 2 Treasury when any route is blockaded; 12% compromise risk before protection.",
+          "risk": 12,
+          "bonus": {
+            "stability": 4
+          },
+          "redPhone": "Stimulus Surge (+5 STAB, +4 TR)",
+          "modifiers": {
+            "investStabilityBonus": 3
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "stability": 5,
+                "treasury": 4
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Shipyard quota delivered (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ],
+              "conditions": {
+                "anyBlockaded": false
+              }
+            },
+            {
+              "text": "Supply bottlenecks (-2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": -2
+                  }
+                }
+              ],
+              "conditions": {
+                "anyBlockaded": true
+              }
+            }
+          ]
+        },
+        {
+          "id": "TR_DIALLO",
+          "name": "Dr. Awa Diallo",
+          "tag": "Resilience Banker",
+          "bonus": {
+            "treasury": 2,
+            "stability": 2
+          },
+          "modifiers": {
+            "costInvest": -1
+          },
+          "passives": [
+            {
+              "text": "Emergency reserves released (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ],
+              "conditions": {
+                "maxTreasury": 35
+              }
+            },
+            {
+              "text": "Resilience review (+1 Stability).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "stability": 1
+                  }
+                }
+              ]
+            }
+          ],
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 5,
+                "stability": 4
+              }
+            }
+          ],
+          "perk": "Invest costs 1 less; low reserves trigger relief.",
+          "redPhone": "Reserve Buffer (+5 TR, +4 STAB)",
+          "risk": 12,
+          "flaw": "12% compromise risk per turn before cabinet protection; active moles drain reserves."
+        }
+      ]
+    },
+    {
+      "id": "defense",
+      "name": "Defense & Admiralty",
+      "color": "#FF5436",
+      "skill": "MILITARY",
+      "chars": [
+        {
+          "id": "DF_VANCE",
+          "name": "Adm. Marcus Vance",
+          "tag": "Blockade Runner",
+          "perk": "Blockade strength +1; pairs with Al-Mansoor for wartime toll arbitrage.",
+          "flaw": "14% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 14,
+          "bonus": {
+            "military": 4
+          },
+          "redPhone": "Snap Naval Surge (+5 MIL, +6 TENS)",
+          "modifiers": {
+            "blockadeStrength": 1,
+            "mobilizeTensionDelta": 4
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "military": 5
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": 6
+            }
+          ],
+          "passives": [
+            {
+              "text": "Live-fire drills (+1 Military).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "military": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DF_KOWAL",
+          "name": "Gen. Nadia Kowalski",
+          "tag": "Convoy Architect",
+          "perk": "Your Escorts also grant +2 Stability & +2 Credibility.",
+          "flaw": "10% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 10,
+          "bonus": {
+            "cred": 3
+          },
+          "redPhone": "Allied Convoy (+4 STAB, +3 CRED)",
+          "modifiers": {
+            "costBlockade": 3,
+            "escortStabilityBonus": 2,
+            "escortCredBonus": 2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "stability": 4,
+                "cred": 3
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Convoy protocols published (+1 Credibility).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "cred": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DF_SATO",
+          "name": "Adm. Kenji Sato",
+          "tag": "Drone Swarmist",
+          "perk": "Mobilize yields +2 extra Military and only +1 Tension before combo effects.",
+          "flaw": "20% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 20,
+          "bonus": {
+            "military": 3
+          },
+          "redPhone": "Autonomous Sweep (+4 MIL, +2 INT)",
+          "modifiers": {
+            "mobilizeMilitaryBonus": 2,
+            "mobilizeTensionDelta": -2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "military": 4,
+                "intel": 2
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Drone patrols deployed (+1 Military).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "military": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DF_OKONK",
+          "name": "Gen. Samuel Okonkwo",
+          "tag": "Iron Quartermaster",
+          "perk": "Cuts Mobilize & Escort costs by 2 Treasury; audits fleet supply.",
+          "flaw": "16% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 16,
+          "bonus": {
+            "treasury": 2
+          },
+          "redPhone": "War Reserve Audit (+6 TR, +2 MIL)",
+          "modifiers": {
+            "costMobilize": -2,
+            "costEscort": -2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "treasury": 6,
+                "military": 2
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Fuel contracts consolidated (+1 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DF_SOLIS",
+          "name": "Col. Mateo Solis",
+          "tag": "Asymmetric Raider",
+          "perk": "Covert Proxy deals +2 extra Stability damage to rival regimes.",
+          "flaw": "24% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 24,
+          "bonus": {
+            "military": 2
+          },
+          "redPhone": "False-Flag Raid (−6 rival STAB, +7 TENS)",
+          "modifiers": {
+            "proxyDamageBonus": 2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "RIVAL",
+              "deltas": {
+                "stability": -6
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": 7
+            }
+          ],
+          "passives": [
+            {
+              "text": "Asymmetric caches staged (+1 Military).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "military": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Rogue detachment buzzed a tanker (+4 Tension).",
+              "effects": [
+                {
+                  "type": "TENSION",
+                  "delta": 4
+                }
+              ],
+              "chancePct": 22
+            }
+          ]
+        },
+        {
+          "id": "DF_PARK",
+          "name": "Adm. Hana Park",
+          "tag": "Rescue Commander",
+          "bonus": {
+            "military": 2,
+            "cred": 2
+          },
+          "modifiers": {
+            "escortStabilityBonus": 1,
+            "costEscort": -1
+          },
+          "passives": [
+            {
+              "text": "Search-and-rescue crews trained (+1 Credibility).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "cred": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Home-route relief (+2 Treasury).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": 2
+                  }
+                }
+              ],
+              "conditions": {
+                "straitId": "HOME",
+                "straitStatuses": [
+                  "blockaded",
+                  "contested"
+                ]
+              }
+            }
+          ],
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "military": 3,
+                "cred": 4
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": -3
+            }
+          ],
+          "perk": "Cheaper escorts and relief during home-route disruption.",
+          "redPhone": "Rescue Corridor (+3 MIL, +4 CRED, -3 TENS)",
+          "risk": 12,
+          "flaw": "12% compromise risk per turn before cabinet protection; active moles drain reserves."
+        }
+      ]
+    },
+    {
+      "id": "intel",
+      "name": "Directorate of Intel",
+      "color": "#B58CFF",
+      "skill": "INTEL",
+      "chars": [
+        {
+          "id": "IN_MORO",
+          "name": "Dir. Sofia Moro",
+          "tag": "Signals Prodigy",
+          "perk": "+22% Intel confidence; auto-cracks 1 rival cipher every 2 turns.",
+          "flaw": "18% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 18,
+          "bonus": {
+            "intel": 5
+          },
+          "redPhone": "Wiretap Sweep (Reveal 3 rivals + 4 INT)",
+          "modifiers": {
+            "confidenceBonus": 22
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "intel": 4
+              }
+            },
+            {
+              "type": "REVEAL",
+              "count": 3
+            }
+          ],
+          "passives": [
+            {
+              "text": "Leading rival cipher cracked.",
+              "effects": [
+                {
+                  "type": "REVEAL",
+                  "count": 1
+                }
+              ],
+              "conditions": {
+                "turnParity": "ODD"
+              }
+            }
+          ]
+        },
+        {
+          "id": "IN_VOLK",
+          "name": "Viktor Volkov",
+          "tag": "Disinfo Architect",
+          "perk": "Your Bluffs succeed +30% more often; plants false AIS tracks.",
+          "flaw": "20% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 20,
+          "bonus": {
+            "intel": 3
+          },
+          "redPhone": "Deepfake Cable (+5 INF, bluff shield)",
+          "modifiers": {
+            "bluffDetectionDelta": -30,
+            "exposedBluffMultiplier": 2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "influence": 5
+              }
+            },
+            {
+              "type": "BLUFF_SHIELD"
+            }
+          ],
+          "passives": [
+            {
+              "text": "Phantom AIS tracks protect bluff cover.",
+              "effects": []
+            }
+          ]
+        },
+        {
+          "id": "IN_HADDAD",
+          "name": "Layla Haddad",
+          "tag": "Counter-Mole Chief",
+          "perk": "Halves compromise risk across your entire Cabinet & blocks leaks.",
+          "flaw": "6% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 6,
+          "bonus": {
+            "intel": 4,
+            "influence": -2
+          },
+          "redPhone": "Cabinet Counter-Sweep (Purge all moles)",
+          "modifiers": {
+            "compromiseRiskMultiplier": 0.5,
+            "blocksWhistleblower": 1
+          },
+          "directiveEffects": [
+            {
+              "type": "PURGE"
+            }
+          ],
+          "passives": [
+            {
+              "text": "Counter-mole sweeps protect cabinet.",
+              "effects": []
+            }
+          ]
+        },
+        {
+          "id": "IN_PIKE",
+          "name": "Arthur Pike",
+          "tag": "Old-School Spy",
+          "perk": "Espionage costs 0 Treasury & grants +3 Intel.",
+          "flaw": "15% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 15,
+          "bonus": {
+            "intel": 3
+          },
+          "redPhone": "Burn Notice (−4 rival CRED, +3 INT)",
+          "modifiers": {
+            "costEspionage": -3,
+            "espionageIntelBonus": 1
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "intel": 3
+              }
+            },
+            {
+              "type": "STATS",
+              "target": "RIVAL",
+              "deltas": {
+                "cred": -4
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Port manifests harvested (+1 Intel).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "intel": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "IN_LIN",
+          "name": "Dr. Mei-Ling Zhou",
+          "tag": "Satellite Analyst",
+          "perk": "Reveals rival Grudge scores & exact strait targets on map.",
+          "flaw": "Orbital upkeep costs 1 Treasury per turn; 11% compromise risk before protection.",
+          "risk": 11,
+          "bonus": {
+            "intel": 4
+          },
+          "redPhone": "Orbital Lock (+5 INT, +2 MIL)",
+          "modifiers": {
+            "revealTargets": 1
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "intel": 5,
+                "military": 2
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Orbital surveillance (-1 Treasury, +1 Intel).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "treasury": -1,
+                    "intel": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "IN_BASU",
+          "name": "Dir. Leena Basu",
+          "tag": "Maritime Forecaster",
+          "bonus": {
+            "intel": 3
+          },
+          "modifiers": {
+            "confidenceBonus": 12,
+            "compromiseRiskMultiplier": 0.8
+          },
+          "passives": [
+            {
+              "text": "Freight anomalies analyzed (+1 Intel).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "intel": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Crisis signals triangulated.",
+              "effects": [
+                {
+                  "type": "REVEAL",
+                  "count": 1
+                }
+              ],
+              "conditions": {
+                "minTension": 65
+              },
+              "cooldownTurns": 2
+            }
+          ],
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "intel": 5
+              }
+            },
+            {
+              "type": "REVEAL",
+              "count": 2
+            }
+          ],
+          "perk": "Better confidence and lower cabinet risk; reveals leaders in tense waters.",
+          "redPhone": "Pattern Lock (+5 INT, reveal 2 rivals)",
+          "risk": 12,
+          "flaw": "12% compromise risk per turn before cabinet protection; active moles drain reserves."
+        }
+      ]
+    },
+    {
+      "id": "foreign",
+      "name": "Foreign Affairs",
+      "color": "#FFB627",
+      "skill": "INFLUENCE",
+      "chars": [
+        {
+          "id": "FA_OKAFOR",
+          "name": "Min. Amara Okafor",
+          "tag": "Summit Architect",
+          "perk": "+4 extra Summit vote weight & auto-lobbies neutral blocs.",
+          "flaw": "14% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 14,
+          "bonus": {
+            "influence": 4
+          },
+          "redPhone": "Emergency Summit Lobby (+6 INF)",
+          "modifiers": {
+            "summitVoteBonus": 4,
+            "pactInfluenceBonus": 2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "influence": 6
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Neutral delegations lobbied (+1 Influence).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "influence": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "FA_LAUREN",
+          "name": "Jean-Luc Laurent",
+          "tag": "Grand Negotiator",
+          "perk": "Reduces all rival Grudges by −3 every turn via quiet diplomacy.",
+          "flaw": "10% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 10,
+          "bonus": {
+            "cred": 4
+          },
+          "redPhone": "Back-Channel Detente (−8 TENS, +4 CRED)",
+          "modifiers": {
+            "grudgeDecayBonus": 3,
+            "ultimatumInfluenceBonus": -2
+          },
+          "directiveEffects": [
+            {
+              "type": "TENSION",
+              "delta": -8
+            },
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "cred": 4
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Quiet diplomacy reduces grudges against this chair.",
+              "effects": []
+            }
+          ]
+        },
+        {
+          "id": "FA_KANE",
+          "name": "Victoria Kane",
+          "tag": "Brinkmanship Envoy",
+          "perk": "Honoured Ultimatums pay +4 Influence & +3 Cred; pairs with Intel.",
+          "flaw": "20% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 20,
+          "bonus": {
+            "influence": 3
+          },
+          "redPhone": "Public Denunciation (+5 INF, +5 TENS)",
+          "modifiers": {
+            "ultimatumInfluenceBonus": 4,
+            "ultimatumCredBonus": 3
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "influence": 5
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": 5
+            }
+          ],
+          "passives": [
+            {
+              "text": "Maritime red lines issued (+1 Influence).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "influence": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Press rhetoric provoked the rival (+10 Grudge).",
+              "effects": [
+                {
+                  "type": "GRUDGE",
+                  "target": "RIVAL",
+                  "delta": 10
+                }
+              ],
+              "chancePct": 20
+            }
+          ]
+        },
+        {
+          "id": "FA_RAO",
+          "name": "Arjun Rao",
+          "tag": "Non-Aligned Bridge",
+          "perk": "Protects Credibility: never lose >4 Cred in one turn.",
+          "flaw": "12% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 12,
+          "bonus": {
+            "stability": 3
+          },
+          "redPhone": "Neutrality Guarantee (+5 CRED, +3 STAB)",
+          "modifiers": {
+            "credLossCap": 4
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "cred": 5,
+                "stability": 3
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Neutrality reinforced (+1 Credibility).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "cred": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "FA_NOURI",
+          "name": "Nadia Nouri",
+          "tag": "Media Firebrand",
+          "perk": "Cable choices yield +2 extra Stability & Influence.",
+          "flaw": "22% compromise risk per turn before cabinet protection; active moles drain reserves.",
+          "risk": 22,
+          "bonus": {
+            "influence": 2,
+            "stability": 2
+          },
+          "redPhone": "Media Blitz (+6 STAB, +3 INF)",
+          "modifiers": {
+            "cableStabilityBonus": 2,
+            "cableInfluenceBonus": 2
+          },
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "stability": 6,
+                "influence": 3
+              }
+            }
+          ],
+          "passives": [
+            {
+              "text": "Domestic briefings (+1 Stability).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "stability": 1
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "FA_MENSAH",
+          "name": "Min. Kofi Mensah",
+          "tag": "Humanitarian Broker",
+          "bonus": {
+            "influence": 2,
+            "cred": 2
+          },
+          "modifiers": {
+            "summitVoteBonus": 2,
+            "grudgeDecayBonus": 1
+          },
+          "passives": [
+            {
+              "text": "Humanitarian partners coordinated (+1 Influence).",
+              "effects": [
+                {
+                  "type": "STATS",
+                  "target": "SELF",
+                  "deltas": {
+                    "influence": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Emergency mediation (-2 Tension).",
+              "effects": [
+                {
+                  "type": "TENSION",
+                  "delta": -2
+                }
+              ],
+              "conditions": {
+                "minTension": 65
+              },
+              "cooldownTurns": 2
+            }
+          ],
+          "directiveEffects": [
+            {
+              "type": "STATS",
+              "target": "SELF",
+              "deltas": {
+                "influence": 4,
+                "cred": 4
+              }
+            },
+            {
+              "type": "TENSION",
+              "delta": -4
+            }
+          ],
+          "perk": "Extra summit weight and mediation during high tension.",
+          "redPhone": "Relief Summit (+4 INF, +4 CRED, -4 TENS)",
+          "risk": 12,
+          "flaw": "12% compromise risk per turn before cabinet protection; active moles drain reserves."
+        }
+      ]
+    }
+  ],
+  "crises": [
+    {
+      "id": "CR01",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "SINGAPORE STATION",
+      "time": "06:10Z",
+      "title": "A tanker burns<br>off One Fathom Bank",
+      "p1": "0340 local. Laden crude carrier struck in the westbound lane of Malacca. Crew of 24 recovered.",
+      "suspectId": "EAR",
+      "p2Pre": "Fragments match a drone boat supplied by ",
+      "p2Post": " maritime proxies.",
+      "conf": "LOW",
+      "p3": "Insurers reprice at 0900. Advise.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Name the culprit publicly",
+          "text": "Blame them on thin evidence for diplomatic leverage.",
+          "cost": "INF +4 · CRED −5 · GRUDGE +16",
+          "d": {
+            "influence": 4,
+            "cred": -5,
+            "tension": 6,
+            "grudge": 16
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Plants a long-term grudge node — if they grow into a Superpower, they will retaliate."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Convoy the strait",
+          "text": "Escort traffic yourself and keep tolls flowing.",
+          "cost": "TR −4 · STAB +3 · INF +2",
+          "d": {
+            "treasury": -4,
+            "influence": 2,
+            "cred": 2,
+            "stability": 3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Builds coalition goodwill that pays dividends in late turns."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Launch covert forensics",
+          "text": "Say little, harvest telemetry, let markets wobble.",
+          "cost": "STAB −3 · CRED +4 · INT +4",
+          "d": {
+            "cred": 4,
+            "stability": -3,
+            "intel": 4,
+            "tension": -3
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Boosts Intel, adds to Shadow State footprint."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR02",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "MUSCAT WATCH",
+      "time": "04:45Z",
+      "title": "Acoustic mines drift<br>into the Hormuz lane",
+      "p1": "Two LNG carriers halted east of Qeshm after sonar detected tethered mines along the separation scheme.",
+      "suspectId": "GEB",
+      "p2Pre": "Spotter traffic links the tender to ",
+      "p2Post": " coastal patrols.",
+      "conf": "MEDIUM",
+      "p3": "Spot crude jumped 14% before London opens.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Forward minesweepers",
+          "text": "Clear the lane under armed air cover.",
+          "cost": "TR −5 · MIL +3 · TENS +6",
+          "d": {
+            "treasury": -5,
+            "influence": 2,
+            "military": 3,
+            "tension": 6,
+            "grudge": 14
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalates hawkish doctrine; fuels Arms Race domino."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Joint transit clearing",
+          "text": "Guarantee neutral insurers via coalition pool.",
+          "cost": "TR −3 · INF +3 · STAB +2",
+          "d": {
+            "treasury": -3,
+            "influence": 3,
+            "cred": 3,
+            "stability": 2,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Strong Summit coalition builder."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Surcharge oil reserves",
+          "text": "Profit from the price spike while others sweep.",
+          "cost": "TR +9 · CRED −5 · STAB −2",
+          "d": {
+            "treasury": 9,
+            "influence": -2,
+            "cred": -5,
+            "stability": -2,
+            "tension": 3
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Marks you as a profiteer; may spark future boycott."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR03",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIPEI DESK",
+      "time": "07:20Z",
+      "title": "Foundry insurers halt<br>wafer airlifts",
+      "p1": "Unannounced naval drills closed two northern air corridors over the Taiwan Strait for 48 hours.",
+      "suspectId": "EAR",
+      "p2Pre": "Intercepted notices point to ",
+      "p2Post": " amphibious command.",
+      "conf": "HIGH",
+      "p3": "Global chip supply has ten days of buffer stock.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce median transit",
+          "text": "Sail destroyers straight through the contested zone.",
+          "cost": "MIL +3 · INF +3 · TENS +8",
+          "d": {
+            "treasury": -3,
+            "influence": 3,
+            "cred": 3,
+            "military": 3,
+            "tension": 8,
+            "grudge": 18
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Creates severe vengeance risk if suspect rises to Top 3."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Emergency chip reserve",
+          "text": "Subsidize domestic fab buffers and bypass routes.",
+          "cost": "TR −6 · STAB +4 · INT +2",
+          "d": {
+            "treasury": -6,
+            "stability": 4,
+            "intel": 2,
+            "cred": 1,
+            "tension": -1
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Cushions future blockades."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Back-channel waivers",
+          "text": "Trade quiet recognition for priority cargo slots.",
+          "cost": "TR +6 · INF −2 · CRED −3",
+          "d": {
+            "treasury": 6,
+            "influence": -2,
+            "cred": -3,
+            "stability": 1,
+            "tension": -4
+          },
+          "tag": "SECRET_DEAL",
+          "risk": "Could leak in a future whistleblower cascade."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR04",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "PORT SAID BUREAU",
+      "time": "05:50Z",
+      "title": "Container giant wedged<br>across Suez south bend",
+      "p1": "A 400-meter ultra-large vessel lost steering after a suspected bridge-software intrusion.",
+      "suspectId": "LVM",
+      "p2Pre": "Forensic logs show spoofed AIS beacons near ",
+      "p2Post": " relay towers.",
+      "conf": "MEDIUM",
+      "p3": "Forty-eight ships are stacked at Great Bitter Lake.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Publish cyber telemetry",
+          "text": "Expose the intrusion and demand emergency sanctions.",
+          "cost": "INT +3 · INF +3 · TENS +4",
+          "d": {
+            "treasury": -2,
+            "influence": 3,
+            "cred": 2,
+            "intel": 3,
+            "tension": 4,
+            "grudge": 14
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Angers Suez axis; tracked in causal graph."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Dispatch heavy tugs",
+          "text": "Pay overtime salvage crews to refloat within 24 hours.",
+          "cost": "TR −5 · STAB +3 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "influence": 2,
+            "cred": 3,
+            "stability": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Preserves Suez trade flow."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Reroute around the Cape",
+          "text": "Absorb freight delay and pocket port surcharges.",
+          "cost": "TR +5 · STAB −3 · INF −1",
+          "d": {
+            "treasury": 5,
+            "influence": -1,
+            "stability": -3,
+            "tension": 1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Short-term cash; insurers remember."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR05",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "REYKJAVIK POST",
+      "time": "08:05Z",
+      "title": "Subsea clearing cable<br>severed in N. Atlantic",
+      "p1": "Three transatlantic fiber trunks went dark simultaneously along the Reykjanes Ridge. Clearing lags 18%.",
+      "suspectId": "ERF",
+      "p2Pre": "Hydrophones tracked a deep hull linked to ",
+      "p2Post": " research fleets.",
+      "conf": "HIGH",
+      "p3": "Repair vessels need armed protection to splice.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Quarantine the ridge",
+          "text": "Declare an exclusion zone and shadow foreign trawlers.",
+          "cost": "MIL +2 · INT +2 · TENS +6",
+          "d": {
+            "treasury": -4,
+            "influence": 2,
+            "military": 2,
+            "intel": 2,
+            "tension": 6,
+            "grudge": 16
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Logs confrontation with Eurasian Directorate."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Satellite settlement",
+          "text": "Spin up sovereign backup relays for allied banks.",
+          "cost": "TR −5 · STAB +4 · CRED +2",
+          "d": {
+            "treasury": -5,
+            "stability": 4,
+            "cred": 2,
+            "influence": 2,
+            "tension": -1
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Stabilizes domestic markets."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Tap the splice quietly",
+          "text": "Copy clearing traffic while repair ships work.",
+          "cost": "INT +5 · CRED −4 · TR +2",
+          "d": {
+            "treasury": 2,
+            "cred": -4,
+            "intel": 5,
+            "tension": 2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Huge Intel jump; feeds Whistleblower risk."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR06",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "COLON LOCKS",
+      "time": "06:40Z",
+      "title": "Gatun reservoir drops<br>below Panamax draft",
+      "p1": "Dry-season water levels forced canal authorities to auction daily transit slots to the highest bidder.",
+      "suspectId": "NAU",
+      "p2Pre": "Syndicates backed by ",
+      "p2Post": " already bought 60% of next week’s slots.",
+      "conf": "HIGH",
+      "p3": "Grain and LNG face a three-week queue.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Challenge slot monopoly",
+          "text": "Threaten reciprocal tariffs on hoarding syndicates.",
+          "cost": "INF +3 · TR −2 · TENS +4",
+          "d": {
+            "treasury": -2,
+            "influence": 3,
+            "cred": 2,
+            "tension": 4,
+            "grudge": 12
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Opens trade dispute with Americas Compact."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Co-fund desalination",
+          "text": "Finance emergency pumps for priority lanes.",
+          "cost": "TR −6 · STAB +4 · INF +2",
+          "d": {
+            "treasury": -6,
+            "influence": 2,
+            "cred": 3,
+            "stability": 4,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Long-term goodwill across the Americas."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Outbid at auction",
+          "text": "Buy front-of-line slots and pass costs to exports.",
+          "cost": "TR +5 · STAB −3 · CRED −2",
+          "d": {
+            "treasury": 5,
+            "cred": -2,
+            "stability": -3,
+            "tension": 1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Inflates home prices."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR07",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "ADEN WATCH",
+      "time": "05:15Z",
+      "title": "Ghost tanker collides<br>with neutral freighter",
+      "p1": "An uninsured supertanker sailing dark clipped a grain carrier near Bab el-Mandeb.",
+      "suspectId": "ERF",
+      "p2Pre": "Shell registries trace the hull to ",
+      "p2Post": " commodity brokers.",
+      "conf": "MEDIUM",
+      "p3": "Coastal ministries demand immediate salvage.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Impound the shadow hull",
+          "text": "Board and seize the cargo under maritime safety law.",
+          "cost": "TR +7 · INF +2 · TENS +6",
+          "d": {
+            "treasury": 7,
+            "influence": 2,
+            "cred": 1,
+            "tension": 6,
+            "grudge": 18
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Windfall cash, high superpower vengeance risk."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Lead joint clean-up",
+          "text": "Share containment costs with coastal blocs.",
+          "cost": "TR −4 · CRED +4 · STAB +3",
+          "d": {
+            "treasury": -4,
+            "influence": 2,
+            "cred": 4,
+            "stability": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Earns broad Summit respect."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Photograph manifests",
+          "text": "Track the covert buyer network for future leverage.",
+          "cost": "INT +4 · STAB −2 · TR −1",
+          "d": {
+            "treasury": -1,
+            "influence": 1,
+            "stability": -2,
+            "intel": 4
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Exposes rival trade secrets."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR08",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "TROMSO POLAR",
+      "time": "07:55Z",
+      "title": "Nuclear icebreakers claim<br>Arctic Sea tollgate",
+      "p1": "Thin pack ice opened a summer shortcut, and armed cutters began demanding transit fees.",
+      "suspectId": "ERF",
+      "p2Pre": "Satellite passes confirm ",
+      "p2Post": " heavy cutters blocking three ships.",
+      "conf": "HIGH",
+      "p3": "Shippers want an immediate ruling.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Refuse toll and sail",
+          "text": "Escort merchant ships through international waters.",
+          "cost": "MIL +2 · INF +3 · TENS +7",
+          "d": {
+            "treasury": -3,
+            "influence": 3,
+            "cred": 3,
+            "military": 2,
+            "tension": 7,
+            "grudge": 15
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Raises northern brinkmanship."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Polar Transit Treaty",
+          "text": "Draft a multilateral toll cap for the next Summit.",
+          "cost": "INF +4 · TR −3 · TENS −3",
+          "d": {
+            "treasury": -3,
+            "influence": 4,
+            "cred": 3,
+            "stability": 1,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Strengthens coalition votes."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Pay quiet bilateral fee",
+          "text": "Secure private passage for your own flag carriers.",
+          "cost": "TR +5 · CRED −4 · STAB +1",
+          "d": {
+            "treasury": 5,
+            "influence": -2,
+            "cred": -4,
+            "stability": 1,
+            "tension": -1
+          },
+          "tag": "SECRET_DEAL",
+          "risk": "Cheaper freight, colder allies."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR09",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "JAKARTA CABLE",
+      "time": "09:12Z",
+      "title": "Dockworkers strike freezes<br>transshipment hubs",
+      "p1": "Automated crane mandates sparked a wildcat port shutdown across three Malacca terminals.",
+      "suspectId": "PRC",
+      "p2Pre": "Union organizers received encrypted transfers from ",
+      "p2Post": " labor fronts.",
+      "conf": "LOW",
+      "p3": "Container backlog doubles every 12 hours.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Deploy naval stevedores",
+          "text": "Keep military berths open under emergency decree.",
+          "cost": "MIL +2 · STAB −3 · TENS +4",
+          "d": {
+            "military": 2,
+            "stability": -3,
+            "treasury": 3,
+            "tension": 4,
+            "grudge": 10
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Breaks strike, hurts public mood."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Broker wage settlement",
+          "text": "Co-fund transition pensions to reopen piers tonight.",
+          "cost": "TR −5 · STAB +5 · CRED +2",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 2,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Calms domestic unrest."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Divert to rival ports",
+          "text": "Redirect flagships and short terminal equities.",
+          "cost": "TR +6 · INF −2 · STAB −1",
+          "d": {
+            "treasury": 6,
+            "influence": -2,
+            "stability": -1,
+            "tension": 1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Profits from disruption."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR10",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "CAIRO DESK",
+      "time": "03:30Z",
+      "title": "Sovereign bond run hits<br>canal transit authority",
+      "p1": "Currency turmoil triggered an overnight 30% hike in Suez passage tariffs payable in hard currency.",
+      "suspectId": "NAC",
+      "p2Pre": "Emergency decrees were drafted with ",
+      "p2Post": " treasury envoys.",
+      "conf": "HIGH",
+      "p3": "Shipping alliances threaten a boycott.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Freeze canal escrow",
+          "text": "Withhold clearing payments until tariffs roll back.",
+          "cost": "TR +4 · INF +2 · GRUDGE +15",
+          "d": {
+            "treasury": 4,
+            "influence": 2,
+            "tension": 5,
+            "grudge": 15
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Provokes sharp retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Extend currency swap",
+          "text": "Stabilize the authority in exchange for tariff lock.",
+          "cost": "TR −5 · INF +4 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "influence": 4,
+            "cred": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Wins loyal Summit partner."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Buy distressed debt",
+          "text": "Acquire canal bonds at 60 cents on the dollar.",
+          "cost": "TR +7 · CRED −3 · INT +2",
+          "d": {
+            "treasury": 7,
+            "cred": -3,
+            "intel": 2,
+            "tension": 1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Huge return, diplomatic friction."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR11",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "MANILA WATCH",
+      "time": "11:05Z",
+      "title": "GPS spoofing scatters<br>Pacific merchant fleet",
+      "p1": "Over 90 vessels reported phantom positions 40 nautical miles off course across the Luzon approaches.",
+      "suspectId": "EAR",
+      "p2Pre": "Electronic warfare signatures match ",
+      "p2Post": " coastal arrays.",
+      "conf": "MEDIUM",
+      "p3": "Two collisions narrowly averted at dawn.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Jam the jammer",
+          "text": "Deploy counter-EW frigates to blind coastal radars.",
+          "cost": "MIL +3 · INT +2 · TENS +6",
+          "d": {
+            "treasury": -3,
+            "military": 3,
+            "intel": 2,
+            "tension": 6,
+            "grudge": 14
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalates electronic standoff."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Broadcast inertial grid",
+          "text": "Open military navigation beacons to neutral ships.",
+          "cost": "TR −3 · CRED +4 · INF +2",
+          "d": {
+            "treasury": -3,
+            "cred": 4,
+            "influence": 2,
+            "stability": 2,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Trusted leadership boost."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Harvest EW signatures",
+          "text": "Record their frequency hops while ships drift.",
+          "cost": "INT +5 · STAB −2 · CRED −2",
+          "d": {
+            "intel": 5,
+            "stability": -2,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Massive Intel edge next turn."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR12",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "BOGOTA WIRE",
+      "time": "06:00Z",
+      "title": "Cartel submersibles mine<br>Caribbean approaches",
+      "p1": "Coast guard patrols intercepted two narco-submersibles carrying military-grade limpet mines.",
+      "suspectId": "SAP",
+      "p2Pre": "Explosive forensics trace primers to ",
+      "p2Post": " surplus depots.",
+      "conf": "LOW",
+      "p3": "Cruise and cargo lanes demand sweepers.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Unilateral blockade",
+          "text": "Board every vessel south of Colon without warrant.",
+          "cost": "MIL +2 · INF +2 · TENS +5",
+          "d": {
+            "military": 2,
+            "influence": 2,
+            "cred": -3,
+            "tension": 5,
+            "grudge": 12
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Stops threat, angers neighbors."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Joint maritime taskforce",
+          "text": "Share patrol intelligence with regional navies.",
+          "cost": "TR −4 · STAB +3 · CRED +3",
+          "d": {
+            "treasury": -4,
+            "stability": 3,
+            "cred": 3,
+            "influence": 2,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Builds regional stability."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Track the arms broker",
+          "text": "Let one boat slip to map the entire syndicate.",
+          "cost": "INT +4 · TR +3 · STAB −3",
+          "d": {
+            "intel": 4,
+            "treasury": 3,
+            "stability": -3
+          },
+          "tag": "SHADOW_OP",
+          "risk": "High Intel, risky optics."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR13",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "DUBAI TERMINAL",
+      "time": "08:30Z",
+      "title": "Algorithmic flash crash<br>halves LNG futures",
+      "p1": "A spoofed wire claiming Hormuz closure triggered $40B in automated energy liquidations in 90 seconds.",
+      "suspectId": "IPC",
+      "p2Pre": "Metadata on the fake dispatch routes through ",
+      "p2Post": " proxy servers.",
+      "conf": "LOW",
+      "p3": "Sovereign funds demand emergency circuit breakers.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Arrest foreign traders",
+          "text": "Seize algorithmic clearing desks operating locally.",
+          "cost": "TR +5 · CRED −4 · TENS +4",
+          "d": {
+            "treasury": 5,
+            "cred": -4,
+            "tension": 4,
+            "grudge": 12
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Spooks capital markets."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Coordinated market halt",
+          "text": "Backstop clearinghouses alongside major capitals.",
+          "cost": "TR −4 · STAB +4 · INF +3",
+          "d": {
+            "treasury": -4,
+            "stability": 4,
+            "influence": 3,
+            "cred": 2,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Calms global panic."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Buy the dip quietly",
+          "text": "Load strategic energy reserves at fire-sale prices.",
+          "cost": "TR +8 · STAB −2 · CRED −2",
+          "d": {
+            "treasury": 8,
+            "stability": -2,
+            "cred": -2
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Big Treasury boost."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR14",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "ATHENS RELAY",
+      "time": "10:15Z",
+      "title": "Whistleblower leaks<br>secret chokepoint pact",
+      "p1": "A 400-page diplomatic cache hit global newswires detailing secret toll kickbacks across the Mediterranean.",
+      "suspectId": "EUF",
+      "p2Pre": "Draft annexes bear the watermark of ",
+      "p2Post": " trade negotiators.",
+      "conf": "HIGH",
+      "p3": "Press corps surrounds your foreign ministry.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Demand Summit inquiry",
+          "text": "Weaponize the leak to undercut rival influence.",
+          "cost": "INF +4 · TENS +4 · GRUDGE +14",
+          "d": {
+            "influence": 4,
+            "tension": 4,
+            "grudge": 14
+          },
+          "tag": "BLAMED_RIVAL",
+          "risk": "Shakes rival standing."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Publish own ledgers",
+          "text": "Pre-empt scandal with full transparency.",
+          "cost": "CRED +5 · STAB +2 · TR −3",
+          "d": {
+            "cred": 5,
+            "stability": 2,
+            "treasury": -3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Gold-plated credibility."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Bury the story",
+          "text": "Quietly offer asylum to the whistleblower for files.",
+          "cost": "INT +5 · CRED −3 · TR −2",
+          "d": {
+            "intel": 5,
+            "cred": -3,
+            "treasury": -2
+          },
+          "tag": "SECRET_DEAL",
+          "risk": "Deepens your Intel network."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR15",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "COLOMBO WATCH",
+      "time": "04:05Z",
+      "title": "Super-typhoon forces<br>fleet shelter standoff",
+      "p1": "Category-5 winds pushed two rival carrier groups into the same neutral anchorage off Sumatra.",
+      "suspectId": "SAU",
+      "p2Pre": "Harbor masters report ",
+      "p2Post": " destroyers refusing right-of-way.",
+      "conf": "HIGH",
+      "p3": "Collision risk is critical inside the bay.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Claim naval priority",
+          "text": "Order neutral tugs to clear berths for your hulls.",
+          "cost": "MIL +3 · INF +2 · TENS +6",
+          "d": {
+            "military": 3,
+            "influence": 2,
+            "tension": 6,
+            "grudge": 14
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Shows steel, raises tension."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Open humanitarian berth",
+          "text": "Coordinate storm relief for all stranded crews.",
+          "cost": "TR −3 · CRED +4 · STAB +3",
+          "d": {
+            "treasury": -3,
+            "cred": 4,
+            "stability": 3,
+            "tension": -4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "De-escalates DEFCON."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Scan hulls in harbor",
+          "text": "Use proximity to map rival sonar signatures.",
+          "cost": "INT +4 · MIL +1 · CRED −2",
+          "d": {
+            "intel": 4,
+            "military": 1,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Tactical Intel windfall."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR16",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "GENEVA WIRE",
+      "time": "07:40Z",
+      "title": "Solar flare blacks out<br>high-latitude comms",
+      "p1": "An X-class geomagnetic storm knocked out HF radio and satellite AIS across the North Atlantic for 6 hours.",
+      "suspectId": "NAU",
+      "p2Pre": "During the blackout, ",
+      "p2Post": " submarines repositioned unannounced.",
+      "conf": "MEDIUM",
+      "p3": "Early-warning screens are noisy.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Raise readiness alert",
+          "text": "Scramble maritime patrol aircraft along all lanes.",
+          "cost": "MIL +3 · TR −4 · TENS +7",
+          "d": {
+            "military": 3,
+            "treasury": -4,
+            "tension": 7,
+            "grudge": 10
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Deters surprise moves."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Establish hotline check",
+          "text": "Verify positions over undersea telegraph lines.",
+          "cost": "CRED +4 · STAB +3 · TENS −4",
+          "d": {
+            "cred": 4,
+            "stability": 3,
+            "tension": -4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Prevents accidental escalation."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Move under the static",
+          "text": "Use the blackout to reposition covert assets.",
+          "cost": "INT +4 · MIL +2 · CRED −3",
+          "d": {
+            "intel": 4,
+            "military": 2,
+            "cred": -3,
+            "tension": 2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Sneaky tactical gain."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR17",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "HORMUZ WATCH",
+      "time": "05:20Z",
+      "title": "Desalination intake sabotaged",
+      "p1": "Seawater contamination shuts a coastal desalination intake as tanker queues grow.",
+      "suspectId": "GEB",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Secure the pumping station",
+          "text": "Send naval engineers under armed protection.",
+          "cost": "MILITARY +2 · TREASURY -4 · TENSION +4",
+          "d": {
+            "military": 2,
+            "treasury": -4,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Fund civilian water relief",
+          "text": "Buy water tankers and publish an independent inspection.",
+          "cost": "TREASURY -5 · STABILITY +5 · CRED +3 · TENSION -2",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_HORMUZ",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trace the chemical shipment",
+          "text": "Trade confidential manifests for a source inside the port.",
+          "cost": "INTEL +4 · CRED -2 · TREASURY -2",
+          "d": {
+            "intel": 4,
+            "cred": -2,
+            "treasury": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR18",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "HORMUZ WATCH",
+      "time": "06:20Z",
+      "title": "Drone corridor goes dark",
+      "p1": "Navigation beacons fail during a trial of autonomous tanker escorts.",
+      "suspectId": "IPC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Deploy jamming patrols",
+          "text": "Close suspect frequencies and assert an exclusion zone.",
+          "cost": "MILITARY +3 · TENSION +5 · CRED -2",
+          "d": {
+            "military": 3,
+            "tension": 5,
+            "cred": -2
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Create a shared safety channel",
+          "text": "Invite all operators to audit navigation data.",
+          "cost": "TREASURY -3 · CRED +4 · INFLUENCE +2 · TENSION -3",
+          "d": {
+            "treasury": -3,
+            "cred": 4,
+            "influence": 2,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Capture the control link",
+          "text": "Keep the corridor open while signals teams trace the uplink.",
+          "cost": "INTEL +5 · STABILITY -2",
+          "d": {
+            "intel": 5,
+            "stability": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR19",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "HORMUZ WATCH",
+      "time": "07:20Z",
+      "title": "Insurance consortium withdraws",
+      "p1": "Three underwriters suspend Gulf cover after a disputed missile warning.",
+      "suspectId": "ERF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Guarantee armed passage",
+          "text": "Put your fleet behind an emergency state guarantee.",
+          "cost": "TREASURY -4 · MILITARY +2 · TENSION +4",
+          "d": {
+            "treasury": -4,
+            "military": 2,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Underwrite a pooled guarantee",
+          "text": "Share verified route reports and spread the insurance risk.",
+          "cost": "TREASURY -5 · INFLUENCE +4 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "influence": 4,
+            "cred": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Acquire distressed policies",
+          "text": "Buy exposed insurers through offshore intermediaries.",
+          "cost": "TREASURY +7 · CRED -3 · STABILITY -2",
+          "d": {
+            "treasury": 7,
+            "cred": -3,
+            "stability": -2
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR20",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "HORMUZ WATCH",
+      "time": "08:20Z",
+      "title": "Floating terminal ransom",
+      "p1": "An armed crew holds a floating gas terminal and its emergency valves.",
+      "suspectId": "NAU",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Board the terminal",
+          "text": "Deploy a specialist boarding team before tanks overheat.",
+          "cost": "MILITARY +3 · TREASURY -4 · TENSION +5",
+          "d": {
+            "military": 3,
+            "treasury": -4,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Negotiate monitored release",
+          "text": "Offer neutral custody and emergency supplies.",
+          "cost": "TREASURY -3 · STABILITY +4 · CRED +3 · TENSION -2",
+          "d": {
+            "treasury": -3,
+            "stability": 4,
+            "cred": 3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Insert a tracking payment",
+          "text": "Route ransom through marked accounts to identify sponsors.",
+          "cost": "INTEL +5 · TREASURY -3 · CRED -2",
+          "d": {
+            "intel": 5,
+            "treasury": -3,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR21",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "MALACCA WATCH",
+      "time": "09:20Z",
+      "title": "Pilot strike closes night transit",
+      "p1": "Harbor pilots refuse night passages after repeated collisions and unpaid hazard bonuses.",
+      "suspectId": "PRC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Requisition pilot boats",
+          "text": "Place the passage service under military command.",
+          "cost": "MILITARY +2 · STABILITY -3 · TENSION +4",
+          "d": {
+            "military": 2,
+            "stability": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Broker a safety settlement",
+          "text": "Pay hazard arrears and fund radar upgrades.",
+          "cost": "TREASURY -5 · STABILITY +5 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_MALACCA",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Recruit rival pilots",
+          "text": "Quietly offer contracts to foreign navigation specialists.",
+          "cost": "TREASURY +3 · INTEL +3 · CRED -2",
+          "d": {
+            "treasury": 3,
+            "intel": 3,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR22",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "MALACCA WATCH",
+      "time": "10:20Z",
+      "title": "Counterfeit fuel fouls engines",
+      "p1": "Contaminated bunker fuel strands ships across a crowded anchorage.",
+      "suspectId": "SAU",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Seize the fuel depots",
+          "text": "Impound suspect stocks and compel priority resupply.",
+          "cost": "TREASURY +4 · CRED -3 · TENSION +4",
+          "d": {
+            "treasury": 4,
+            "cred": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Open an inspection pool",
+          "text": "Share testing kits and compensate stranded crews.",
+          "cost": "TREASURY -4 · CRED +4 · INFLUENCE +3",
+          "d": {
+            "treasury": -4,
+            "cred": 4,
+            "influence": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Follow the broker network",
+          "text": "Purchase the ledger without announcing the investigation.",
+          "cost": "INTEL +5 · TREASURY -2 · STABILITY -1",
+          "d": {
+            "intel": 5,
+            "treasury": -2,
+            "stability": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR23",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "MALACCA WATCH",
+      "time": "11:20Z",
+      "title": "Reef collision spills cargo",
+      "p1": "A container ship carrying battery chemicals grounds near a protected reef.",
+      "suspectId": "EAR",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Tow through the exclusion zone",
+          "text": "Escort salvage tugs past disputed patrol lines.",
+          "cost": "MILITARY +2 · TREASURY -3 · TENSION +5",
+          "d": {
+            "military": 2,
+            "treasury": -3,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Organize a joint cleanup",
+          "text": "Fund containment booms and local compensation.",
+          "cost": "TREASURY -5 · STABILITY +4 · CRED +4 · TENSION -2",
+          "d": {
+            "treasury": -5,
+            "stability": 4,
+            "cred": 4,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Recover sealed containers",
+          "text": "Inspect sensitive cargo before releasing the manifest.",
+          "cost": "INTEL +4 · TREASURY +3 · CRED -3",
+          "d": {
+            "intel": 4,
+            "treasury": 3,
+            "cred": -3
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR24",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "MALACCA WATCH",
+      "time": "00:20Z",
+      "title": "Ship registry server encrypted",
+      "p1": "Ransomware locks flag certificates and delays clearance for hundreds of vessels.",
+      "suspectId": "IPC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Freeze foreign registrars",
+          "text": "Suspend suspect registries and redirect fees.",
+          "cost": "TREASURY +5 · INFLUENCE +2 · CRED -3 · TENSION +4",
+          "d": {
+            "treasury": 5,
+            "influence": 2,
+            "cred": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Restore certificates jointly",
+          "text": "Create temporary certificates with an open audit trail.",
+          "cost": "TREASURY -4 · CRED +4 · STABILITY +3",
+          "d": {
+            "treasury": -4,
+            "cred": 4,
+            "stability": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Exploit the ransom channel",
+          "text": "Plant a beacon in the attackers payment gateway.",
+          "cost": "INTEL +5 · CRED -2 · TREASURY -1",
+          "d": {
+            "intel": 5,
+            "cred": -2,
+            "treasury": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR25",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "SUEZ WATCH",
+      "time": "01:20Z",
+      "title": "Canal freshwater allocation disputed",
+      "p1": "Low reservoir levels force a choice between lock operations and municipal supply.",
+      "suspectId": "NAC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Assert transit priority",
+          "text": "Order water allocations to keep military cargo moving.",
+          "cost": "MILITARY +2 · STABILITY -4 · TENSION +4",
+          "d": {
+            "military": 2,
+            "stability": -4,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Finance water-sharing relief",
+          "text": "Fund pumps and negotiate a public transit schedule.",
+          "cost": "TREASURY -5 · STABILITY +5 · INFLUENCE +3",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "influence": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_SUEZ",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade private slot guarantees",
+          "text": "Sell priority windows to favored carriers.",
+          "cost": "TREASURY +7 · CRED -4 · STABILITY -1",
+          "d": {
+            "treasury": 7,
+            "cred": -4,
+            "stability": -1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR26",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "SUEZ WATCH",
+      "time": "02:20Z",
+      "title": "Floating crane blocks passage",
+      "p1": "A crane barge breaks its moorings and lodges across a canal approach.",
+      "suspectId": "LVM",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Send naval demolition crews",
+          "text": "Clear the obstruction without waiting for permits.",
+          "cost": "MILITARY +2 · TREASURY -3 · TENSION +4",
+          "d": {
+            "military": 2,
+            "treasury": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Coordinate civilian salvage",
+          "text": "Pool tug capacity under neutral harbor control.",
+          "cost": "TREASURY -4 · CRED +4 · INFLUENCE +2",
+          "d": {
+            "treasury": -4,
+            "cred": 4,
+            "influence": 2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Recover the crane telemetry",
+          "text": "Buy forensic access to its damaged control system.",
+          "cost": "INTEL +4 · TREASURY -2 · CRED -1",
+          "d": {
+            "intel": 4,
+            "treasury": -2,
+            "cred": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR27",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "SUEZ WATCH",
+      "time": "03:20Z",
+      "title": "Relief convoy denied clearance",
+      "p1": "Medical containers wait outside a closed inspection terminal while clinics run short.",
+      "suspectId": "EUF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Force priority inspection",
+          "text": "Threaten escort deployment unless the convoy is released.",
+          "cost": "MILITARY +2 · INFLUENCE +3 · TENSION +5",
+          "d": {
+            "military": 2,
+            "influence": 3,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Accept neutral verification",
+          "text": "Pay for independent scanners and publish the cargo list.",
+          "cost": "TREASURY -4 · CRED +5 · STABILITY +3 · TENSION -2",
+          "d": {
+            "treasury": -4,
+            "cred": 5,
+            "stability": 3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Exchange cargo intelligence",
+          "text": "Offer a private manifest analysis for immediate clearance.",
+          "cost": "INTEL +4 · INFLUENCE +2 · CRED -2",
+          "d": {
+            "intel": 4,
+            "influence": 2,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR28",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "SUEZ WATCH",
+      "time": "04:20Z",
+      "title": "Port pension fund collapses",
+      "p1": "A failed bond sale wipes out dockworker pensions and threatens a canal-wide strike.",
+      "suspectId": "ACB",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Place docks under emergency rule",
+          "text": "Guarantee shifts while freezing the pension trustees assets.",
+          "cost": "TREASURY +4 · STABILITY -3 · TENSION +4",
+          "d": {
+            "treasury": 4,
+            "stability": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Back a transparent rescue",
+          "text": "Fund interim pensions subject to an independent audit.",
+          "cost": "TREASURY -6 · STABILITY +5 · CRED +4",
+          "d": {
+            "treasury": -6,
+            "stability": 5,
+            "cred": 4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Buy the distressed debt",
+          "text": "Acquire the fund through an offshore nominee.",
+          "cost": "TREASURY +8 · CRED -4 · INFLUENCE +1",
+          "d": {
+            "treasury": 8,
+            "cred": -4,
+            "influence": 1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR29",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "PANAMA WATCH",
+      "time": "05:20Z",
+      "title": "Reservoir drought cuts slots",
+      "p1": "Reservoir gauges hit a record low and canal authorities cancel half the daily slots.",
+      "suspectId": "SAP",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Reserve strategic passages",
+          "text": "Requisition remaining slots for state cargo.",
+          "cost": "MILITARY +2 · TREASURY +3 · CRED -3 · TENSION +4",
+          "d": {
+            "military": 2,
+            "treasury": 3,
+            "cred": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Finance conservation works",
+          "text": "Fund water recycling and share a rationing schedule.",
+          "cost": "TREASURY -5 · STABILITY +4 · CRED +4",
+          "d": {
+            "treasury": -5,
+            "stability": 4,
+            "cred": 4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_PANAMA",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Auction a private bypass",
+          "text": "Broker rail transfers at emergency premiums.",
+          "cost": "TREASURY +7 · INFLUENCE +2 · CRED -3",
+          "d": {
+            "treasury": 7,
+            "influence": 2,
+            "cred": -3
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR30",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "PANAMA WATCH",
+      "time": "06:20Z",
+      "title": "Rail bridge fails under load",
+      "p1": "A bridge on the canal bypass collapses beneath an unmanned freight train.",
+      "suspectId": "NAU",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Secure both railheads",
+          "text": "Deploy engineers with military protection.",
+          "cost": "MILITARY +3 · TREASURY -4 · TENSION +3",
+          "d": {
+            "military": 3,
+            "treasury": -4,
+            "tension": 3
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Open a civilian air bridge",
+          "text": "Subsidize essential cargo until the bridge is repaired.",
+          "cost": "TREASURY -5 · STABILITY +5 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Acquire the logistics records",
+          "text": "Use recovery access to map foreign strategic shipments.",
+          "cost": "INTEL +5 · CRED -2 · TREASURY -2",
+          "d": {
+            "intel": 5,
+            "cred": -2,
+            "treasury": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR31",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "PANAMA WATCH",
+      "time": "07:20Z",
+      "title": "Food cargo rejected on arrival",
+      "p1": "A disputed laboratory result leaves grain ships anchored beside the locks.",
+      "suspectId": "EUF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Retaliate against inspectors",
+          "text": "Freeze the testing firms accounts and seize cargo bonds.",
+          "cost": "TREASURY +5 · INFLUENCE +2 · CRED -3 · TENSION +4",
+          "d": {
+            "treasury": 5,
+            "influence": 2,
+            "cred": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Commission joint retesting",
+          "text": "Publish paired samples and release emergency grain stocks.",
+          "cost": "TREASURY -4 · STABILITY +4 · CRED +4",
+          "d": {
+            "treasury": -4,
+            "stability": 4,
+            "cred": 4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Swap cargo certificates",
+          "text": "Quietly reroute cargo through a permissive registry.",
+          "cost": "TREASURY +5 · INTEL +2 · CRED -4",
+          "d": {
+            "treasury": 5,
+            "intel": 2,
+            "cred": -4
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR32",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "PANAMA WATCH",
+      "time": "08:20Z",
+      "title": "Canal toll algorithm manipulated",
+      "p1": "A pricing patch triples fees for ships associated with one diplomatic coalition.",
+      "suspectId": "IPC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Take control of the toll system",
+          "text": "Install a military administrator and void the patch.",
+          "cost": "INFLUENCE +4 · MILITARY +1 · TENSION +5 · CRED -2",
+          "d": {
+            "influence": 4,
+            "military": 1,
+            "tension": 5,
+            "cred": -2
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Publish the pricing code",
+          "text": "Invite carriers to audit and refund disputed charges.",
+          "cost": "TREASURY -5 · CRED +5 · INFLUENCE +2",
+          "d": {
+            "treasury": -5,
+            "cred": 5,
+            "influence": 2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Keep the pricing backdoor",
+          "text": "Collect access keys before restoring advertised rates.",
+          "cost": "INTEL +5 · TREASURY +3 · CRED -3",
+          "d": {
+            "intel": 5,
+            "treasury": 3,
+            "cred": -3
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR33",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIWAN WATCH",
+      "time": "09:20Z",
+      "title": "Fishing flotilla blocks exercise area",
+      "p1": "Hundreds of civilian boats surround a declared naval exercise box.",
+      "suspectId": "EAR",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Extend the exclusion zone",
+          "text": "Escort the flotilla away and continue the exercise.",
+          "cost": "MILITARY +3 · CRED -3 · TENSION +6",
+          "d": {
+            "military": 3,
+            "cred": -3,
+            "tension": 6
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Suspend live fire",
+          "text": "Negotiate a fishing window with monitored boundaries.",
+          "cost": "STABILITY +4 · CRED +4 · TENSION -4",
+          "d": {
+            "stability": 4,
+            "cred": 4,
+            "tension": -4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_TAIWAN",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Map the flotilla controllers",
+          "text": "Monitor command traffic while talks continue.",
+          "cost": "INTEL +5 · INFLUENCE +1 · CRED -2",
+          "d": {
+            "intel": 5,
+            "influence": 1,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR34",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIWAN WATCH",
+      "time": "10:20Z",
+      "title": "Chip cargo seal mismatch",
+      "p1": "A semiconductor shipment arrives with replaced seals and an altered destination log.",
+      "suspectId": "IPC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Impound the cargo",
+          "text": "Announce an export-control investigation with armed customs.",
+          "cost": "TREASURY +4 · INFLUENCE +3 · TENSION +5 · CRED -2",
+          "d": {
+            "treasury": 4,
+            "influence": 3,
+            "tension": 5,
+            "cred": -2
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Arrange a neutral audit",
+          "text": "Return verified cargo after a shared chain-of-custody check.",
+          "cost": "TREASURY -3 · CRED +5 · TENSION -2",
+          "d": {
+            "treasury": -3,
+            "cred": 5,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Copy the routing ledger",
+          "text": "Trace shell buyers without public accusations.",
+          "cost": "INTEL +5 · TREASURY -2 · INFLUENCE +2",
+          "d": {
+            "intel": 5,
+            "treasury": -2,
+            "influence": 2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR35",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIWAN WATCH",
+      "time": "11:20Z",
+      "title": "Seabed sensor reports phantom fleet",
+      "p1": "A test array reports dozens of submarines that satellites cannot confirm.",
+      "suspectId": "NAU",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Raise anti-submarine readiness",
+          "text": "Launch patrols before the contacts disperse.",
+          "cost": "MILITARY +3 · TREASURY -4 · TENSION +6",
+          "d": {
+            "military": 3,
+            "treasury": -4,
+            "tension": 6
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Cross-check with rivals",
+          "text": "Share redacted traces over the emergency hotline.",
+          "cost": "CRED +4 · STABILITY +3 · TENSION -4",
+          "d": {
+            "cred": 4,
+            "stability": 3,
+            "tension": -4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Feed the phantom tracks",
+          "text": "Inject decoys to study rival sensor responses.",
+          "cost": "INTEL +5 · CRED -3 · TENSION +2",
+          "d": {
+            "intel": 5,
+            "cred": -3,
+            "tension": 2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR36",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIWAN WATCH",
+      "time": "00:20Z",
+      "title": "Evacuation ferry reaches disputed pier",
+      "p1": "A storm-damaged ferry carrying evacuated workers docks inside a disputed security zone.",
+      "suspectId": "PRC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Secure the pier",
+          "text": "Establish a naval perimeter around the passengers.",
+          "cost": "MILITARY +2 · INFLUENCE +2 · TENSION +5",
+          "d": {
+            "military": 2,
+            "influence": 2,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Negotiate safe disembarkation",
+          "text": "Invite neutral medics and provide onward transport.",
+          "cost": "TREASURY -4 · STABILITY +4 · CRED +5 · TENSION -3",
+          "d": {
+            "treasury": -4,
+            "stability": 4,
+            "cred": 5,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Debrief the passengers",
+          "text": "Trade transit permits for accounts of nearby installations.",
+          "cost": "INTEL +4 · INFLUENCE +2 · CRED -2",
+          "d": {
+            "intel": 4,
+            "influence": 2,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR37",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "NATL WATCH",
+      "time": "01:20Z",
+      "title": "Icebreaker convoy changes course",
+      "p1": "An escorted convoy abandons its declared Arctic route and heads toward a cable junction.",
+      "suspectId": "ERF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Shadow the convoy",
+          "text": "Deploy patrol aircraft and publish its track.",
+          "cost": "MILITARY +3 · TREASURY -3 · TENSION +5",
+          "d": {
+            "military": 3,
+            "treasury": -3,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Request a navigation conference",
+          "text": "Exchange safe-passage assurances through neutral ports.",
+          "cost": "CRED +4 · INFLUENCE +3 · TENSION -3",
+          "d": {
+            "cred": 4,
+            "influence": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence.",
+          "followUp": {
+            "crisisId": "FU_NATL",
+            "delayTurns": 2
+          }
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trail the escort acoustics",
+          "text": "Place passive sensors near the convoy route.",
+          "cost": "INTEL +5 · TREASURY -2 · CRED -1",
+          "d": {
+            "intel": 5,
+            "treasury": -2,
+            "cred": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR38",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "NATL WATCH",
+      "time": "02:20Z",
+      "title": "Floating wind farm control seized",
+      "p1": "Remote operators lose control of turbines beside a major shipping approach.",
+      "suspectId": "NAU",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Isolate the offshore network",
+          "text": "Deploy naval teams and cut suspect uplinks.",
+          "cost": "MILITARY +2 · STABILITY +2 · TENSION +4 · TREASURY -3",
+          "d": {
+            "military": 2,
+            "stability": 2,
+            "tension": 4,
+            "treasury": -3
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Restore service openly",
+          "text": "Fund a joint incident response with public findings.",
+          "cost": "TREASURY -4 · CRED +4 · STABILITY +3",
+          "d": {
+            "treasury": -4,
+            "cred": 4,
+            "stability": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Retain a forensic foothold",
+          "text": "Copy the hostile access keys before recovery.",
+          "cost": "INTEL +5 · CRED -2 · TREASURY -1",
+          "d": {
+            "intel": 5,
+            "cred": -2,
+            "treasury": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR39",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "NATL WATCH",
+      "time": "03:20Z",
+      "title": "Cold-chain ships lose power",
+      "p1": "A reefer fleet suffers synchronized generator faults with vaccine cargo aboard.",
+      "suspectId": "EUF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Requisition port generators",
+          "text": "Prioritize the fleet over ordinary commercial deliveries.",
+          "cost": "MILITARY +1 · STABILITY +2 · INFLUENCE +2 · TENSION +3",
+          "d": {
+            "military": 1,
+            "stability": 2,
+            "influence": 2,
+            "tension": 3
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Fund emergency cold storage",
+          "text": "Coordinate medical logistics and compensate port operators.",
+          "cost": "TREASURY -5 · CRED +5 · STABILITY +4",
+          "d": {
+            "treasury": -5,
+            "cred": 5,
+            "stability": 4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trace maintenance subcontractors",
+          "text": "Offer expedited access for the fleets service logs.",
+          "cost": "INTEL +4 · INFLUENCE +2 · TREASURY -2",
+          "d": {
+            "intel": 4,
+            "influence": 2,
+            "treasury": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "CR40",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "NATL WATCH",
+      "time": "04:20Z",
+      "title": "Deep-sea cable repair tender contested",
+      "p1": "Two rival repair ships arrive at the same severed transatlantic cable with incompatible permits.",
+      "suspectId": "LVM",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Your cabinet requests a directive before the next transit window.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Escort the preferred repair ship",
+          "text": "Establish a security ring around its worksite.",
+          "cost": "MILITARY +3 · TREASURY -3 · TENSION +5",
+          "d": {
+            "military": 3,
+            "treasury": -3,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Create a joint repair protocol",
+          "text": "Split the work and verify restoration with neutral probes.",
+          "cost": "TREASURY -4 · CRED +4 · INFLUENCE +3 · TENSION -3",
+          "d": {
+            "treasury": -4,
+            "cred": 4,
+            "influence": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Install a quiet monitor",
+          "text": "Condition access on a private signal-sharing arrangement.",
+          "cost": "INTEL +5 · CRED -3 · INFLUENCE +2",
+          "d": {
+            "intel": 5,
+            "cred": -3,
+            "influence": 2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15
+    },
+    {
+      "id": "FU_HORMUZ",
+      "theater": "MID_MED",
+      "straitId": "hormuz",
+      "station": "HORMUZ WATCH",
+      "time": "05:20Z",
+      "title": "Water relief mission faces inspection",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "GEB",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +2 · TREASURY -4 · TENSION +4",
+          "d": {
+            "military": 2,
+            "treasury": -4,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "TREASURY -5 · STABILITY +5 · CRED +3 · TENSION -2",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 3,
+            "tension": -2
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "INTEL +4 · CRED -2 · TREASURY -2",
+          "d": {
+            "intel": 4,
+            "cred": -2,
+            "treasury": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    },
+    {
+      "id": "FU_MALACCA",
+      "theater": "INDO_PAC",
+      "straitId": "malacca",
+      "station": "MALACCA WATCH",
+      "time": "09:20Z",
+      "title": "Pilot safety settlement faces a walkout",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "PRC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +2 · STABILITY -3 · TENSION +4",
+          "d": {
+            "military": 2,
+            "stability": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "TREASURY -5 · STABILITY +5 · CRED +3",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "cred": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "TREASURY +3 · INTEL +3 · CRED -2",
+          "d": {
+            "treasury": 3,
+            "intel": 3,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    },
+    {
+      "id": "FU_SUEZ",
+      "theater": "MID_MED",
+      "straitId": "suez",
+      "station": "SUEZ WATCH",
+      "time": "01:20Z",
+      "title": "Water-sharing accord faces its first test",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "NAC",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +2 · STABILITY -4 · TENSION +4",
+          "d": {
+            "military": 2,
+            "stability": -4,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "TREASURY -5 · STABILITY +5 · INFLUENCE +3",
+          "d": {
+            "treasury": -5,
+            "stability": 5,
+            "influence": 3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "TREASURY +7 · CRED -4 · STABILITY -1",
+          "d": {
+            "treasury": 7,
+            "cred": -4,
+            "stability": -1
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    },
+    {
+      "id": "FU_PANAMA",
+      "theater": "ATL_AM",
+      "straitId": "panama",
+      "station": "PANAMA WATCH",
+      "time": "05:20Z",
+      "title": "Conservation fund faces a corruption claim",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "SAP",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +2 · TREASURY +3 · CRED -3 · TENSION +4",
+          "d": {
+            "military": 2,
+            "treasury": 3,
+            "cred": -3,
+            "tension": 4
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "TREASURY -5 · STABILITY +4 · CRED +4",
+          "d": {
+            "treasury": -5,
+            "stability": 4,
+            "cred": 4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "TREASURY +7 · INFLUENCE +2 · CRED -3",
+          "d": {
+            "treasury": 7,
+            "influence": 2,
+            "cred": -3
+          },
+          "tag": "WAR_PROFITEER",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    },
+    {
+      "id": "FU_TAIWAN",
+      "theater": "INDO_PAC",
+      "straitId": "taiwan",
+      "station": "TAIWAN WATCH",
+      "time": "09:20Z",
+      "title": "Fishing agreement faces a boundary breach",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "EAR",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +3 · CRED -3 · TENSION +6",
+          "d": {
+            "military": 3,
+            "cred": -3,
+            "tension": 6
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "STABILITY +4 · CRED +4 · TENSION -4",
+          "d": {
+            "stability": 4,
+            "cred": 4,
+            "tension": -4
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "INTEL +5 · INFLUENCE +1 · CRED -2",
+          "d": {
+            "intel": 5,
+            "influence": 1,
+            "cred": -2
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    },
+    {
+      "id": "FU_NATL",
+      "theater": "ATL_AM",
+      "straitId": "natl",
+      "station": "NATL WATCH",
+      "time": "01:20Z",
+      "title": "Navigation talks face a surprise patrol",
+      "p1": "Your earlier civilian response has created a fragile agreement. A fresh dispute now threatens the settlement.",
+      "suspectId": "ERF",
+      "p2Pre": "Preliminary reporting links the dispute to ",
+      "p2Post": " interests; attribution remains contested.",
+      "conf": "MEDIUM",
+      "p3": "Honor the agreement, enforce its terms, or exploit privileged access.",
+      "options": [
+        {
+          "key": "A",
+          "c": "#FF5436",
+          "title": "Enforce the agreement",
+          "text": "Back the settlement with a monitored naval presence.",
+          "cost": "MILITARY +3 · TREASURY -3 · TENSION +5",
+          "d": {
+            "military": 3,
+            "treasury": -3,
+            "tension": 5
+          },
+          "tag": "HAWK_STRIKE",
+          "risk": "Escalation and retaliation."
+        },
+        {
+          "key": "B",
+          "c": "#5B8CFF",
+          "title": "Reopen neutral mediation",
+          "text": "Fund a fresh audit and renew civilian guarantees.",
+          "cost": "CRED +4 · INFLUENCE +3 · TENSION -3",
+          "d": {
+            "cred": 4,
+            "influence": 3,
+            "tension": -3
+          },
+          "tag": "ALLY_GUARD",
+          "risk": "Reserve costs buy public confidence."
+        },
+        {
+          "key": "C",
+          "c": "#B58CFF",
+          "title": "Trade privileged access",
+          "text": "Use confidential settlement records to build an intelligence advantage.",
+          "cost": "INTEL +5 · TREASURY -2 · CRED -1",
+          "d": {
+            "intel": 5,
+            "treasury": -2,
+            "cred": -1
+          },
+          "tag": "SHADOW_OP",
+          "risk": "Secret exposure may trigger later consequences."
+        }
+      ],
+      "weight": 1,
+      "cooldownTurns": 15,
+      "followUpOnly": true
+    }
+  ],
+  "engineVersion": "14.0.0",
+  "synergies": [
+    {
+      "id": "TOLL_ARBITRAGE",
+      "ministers": [
+        "DF_VANCE",
+        "TR_ALMANS"
+      ],
+      "orders": [
+        "blockade"
+      ],
+      "text": "Wartime toll arbitrage (+4 Treasury).",
+      "effects": [
+        {
+          "type": "STATS",
+          "target": "SELF",
+          "deltas": {
+            "treasury": 4
+          }
+        }
+      ]
+    }
+  ]
+}
