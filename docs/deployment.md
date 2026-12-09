@@ -26,7 +26,7 @@ For public launches, enable Cloudflare Turnstile in Supabase Auth's CAPTCHA sett
 
 ## 2. Update the backend Vercel project
 
-Keep the existing backend project and hostname. Set Root Directory to `server` and use its committed `vercel.json` with the Go framework preset. Add these environment variables to Production, and Preview if needed:
+Keep the existing backend project and hostname. Set Root Directory to `server` and use its committed `vercel.json` with the Go framework preset. Set the project's Function Max Duration to 30 seconds in Settings → Functions. Do not add a `functions.main.go` override: this app uses the Go server preset, and that pattern is rejected as an unmatched `/api` function. Add these environment variables to Production, and Preview if needed:
 
 | Variable | Value |
 | --- | --- |
