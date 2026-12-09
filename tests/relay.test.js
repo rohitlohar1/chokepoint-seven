@@ -1,19 +1,59 @@
 import {it,expect,vi} from 'vitest';
 import {RelayClient} from '../src/net/relay.js';
-class Socket{
- static instances=[];readyState=1;sent=[];
- constructor(url){this.url=url;Socket.instances.push(this)}
- send(raw){this.sent.push(JSON.parse(raw))}
- close(){this.onclose?.()}
+function fixture() {
+ const listeners={};let callbacks;
+ const channel={on:vi.fn((event,filter,cb)=>{listeners.change=cb;return channel;}),subscribe:vi.fn(cb=>{callbacks=cb;return channel;})};
+ const supabase={auth:{getSession:vi.fn(async()=>({data:{session:{access_token:'auth-token'}},error:null})),signInAnonymously:vi.fn()},channel:vi.fn(()=>channel),removeChannel:vi.fn(async()=>{})};
+ const timers={pending:[],setTimeout:vi.fn((fn,ms)=>{const item={fn,ms};timers.pending.push(item);return item;}),clearTimeout:vi.fn(item=>{if(item)item.cancelled=true;})};
+ let history=[],revision=1;const room={type:'ROOM_STATE',roomId:'TEST',players:[],status:'ACTIVE'};
+ const fetcher=vi.fn(async(url,options)=>{const body=JSON.parse(options.body);return {ok:true,status:200,json:async()=>body.type==='JOIN_ROOM'?{type:'WELCOME',token:'seat-token',playerId:'p1',room,rules:{},revision,history:[...history],historyFrom:0}:{type:'SYNC',room,history:history.slice(body.since||0),historyFrom:body.since||0,revision}};});
+ const onMessage=vi.fn(),onStatus=vi.fn(),onError=vi.fn();
+ const c=new RelayClient({supabase,fetcher,timers,sessionId:()=> 'browser-session-001',onMessage,onStatus,onError});
+ return {c,supabase,fetcher,timers,onMessage,onStatus,onError,listeners,subscribed:()=>callbacks('SUBSCRIBED'),add:entry=>{history.push(entry);revision++;},last:()=>JSON.parse(fetcher.mock.calls.at(-1)[1].body)};
 }
-it('joins after socket open and reuses its server token on reconnect',()=>{
- const timers={setTimeout:vi.fn(fn=>{timers.next=fn;return 1}),clearTimeout:vi.fn()},onStatus=vi.fn(),onMessage=vi.fn(),onError=vi.fn();
- const c=new RelayClient({WebSocketClass:Socket,timers,onStatus,onMessage,onError});
- c.connect('ws://test/ws',{roomId:'TEST',preferredNationId:'PRC'});let ws=Socket.instances.at(-1);expect(ws.sent).toHaveLength(0);ws.onopen();expect(ws.sent[0].type).toBe('JOIN_ROOM');
- ws.onmessage({data:JSON.stringify({type:'WELCOME',token:'server-token',history:[],room:{}})});expect(onStatus).toHaveBeenLastCalledWith('CONNECTED');
- ws.onclose();timers.next();ws=Socket.instances.at(-1);ws.onopen();expect(ws.sent[0].token).toBe('server-token');c.disconnect();expect(onStatus).toHaveBeenLastCalledWith('DISCONNECTED');
+async function connect(f){f.c.connect('https://relay.example',{roomId:'TEST',preferredNationId:'PRC'});await f.c.queue;}
+it('joins with verified auth, saves credentials and subscribes to safe revision notifications',async()=>{
+ const f=fixture();await connect(f);expect(f.last()).toMatchObject({type:'JOIN_ROOM',roomId:'TEST',sessionId:'browser-session-001'});
+ expect(f.fetcher.mock.calls[0][1].headers.Authorization).toBe('Bearer auth-token');expect(f.c.join.token).toBe('seat-token');expect(f.onStatus).toHaveBeenLastCalledWith('CONNECTED');
+ expect(f.supabase.channel).toHaveBeenCalled();f.c.disconnect();expect(f.supabase.removeChannel).toHaveBeenCalled();
 });
-it('rejects disconnected sends and ignores stale socket callbacks',()=>{
- const status=vi.fn(),message=vi.fn();const c=new RelayClient({WebSocketClass:Socket,onStatus:status,onMessage:message,onError:vi.fn()});
- expect(()=>c.send({type:'SUBMIT_TURN'})).toThrow();c.connect('ws://test',{});const ws=Socket.instances.at(-1);c.disconnect();ws.onmessage({data:'{"type":"TURN_READY"}'});expect(message).not.toHaveBeenCalled();
+it('replays missed turns once and repairs the subscription gap without trusting notification payloads',async()=>{
+ const f=fixture();await connect(f);f.add({turn:1,phase:'ORDERS',submissions:{}});f.subscribed();await f.c.queue;
+ expect(f.onMessage.mock.calls.filter(([m])=>m.type==='TURN_READY')).toHaveLength(1);
+ f.listeners.change({new:{revision:0,token:'forged',submissions:{}}});await f.c.queue;
+ expect(f.onMessage.mock.calls.filter(([m])=>m.type==='TURN_READY')).toHaveLength(1);expect(f.c.join.token).toBe('seat-token');f.c.disconnect();
+});
+it('refreshes room history on heartbeat if realtime messages were lost',async()=>{
+ const f=fixture();await connect(f);f.add({turn:1,phase:'ORDERS',submissions:{}});f.timers.pending.find(item=>item.ms===25000).fn();await f.c.queue;
+ expect(f.last().type).toBe('HEARTBEAT');expect(f.c.historyLength).toBe(1);f.c.disconnect();
+});
+it('stops a replaced seat instead of retrying commands from the old tab',async()=>{
+ const f=fixture();await connect(f);f.fetcher.mockResolvedValueOnce({ok:false,status:409,json:async()=>({message:'Another tab took this seat',code:'SEAT_REPLACED'})});await f.c.send({type:'START_GAME'});
+ expect(f.c.stopped).toBe(true);expect(f.onError).toHaveBeenCalledWith('Another tab took this seat');expect(f.timers.pending.some(item=>item.ms===500)).toBe(false);
+});
+it('resyncs after an ambiguous failed submission instead of automatically resubmitting orders',async()=>{
+ const f=fixture();await connect(f);f.fetcher.mockRejectedValueOnce(new Error('Connection lost'));await f.c.send({type:'SUBMIT_TURN',turn:1});expect(f.c.ready).toBe(false);
+ f.add({turn:1,phase:'ORDERS',submissions:{}});f.timers.pending.find(item=>item.ms===500).fn();await f.c.queue;
+ expect(f.last().type).toBe('SYNC_ROOM');expect(f.c.historyLength).toBe(1);expect(f.c.ready).toBe(true);f.c.disconnect();
+});
+it('ignores pending responses after leaving and rejects disconnected sends',async()=>{
+ const f=fixture();expect(()=>f.c.send({type:'START_GAME'})).toThrow();await connect(f);
+ let resolve;f.fetcher.mockImplementationOnce(()=>new Promise(r=>{resolve=r;}));f.c.sync();await Promise.resolve();await Promise.resolve();await Promise.resolve();
+ f.c.disconnect();f.onMessage.mockClear();resolve({ok:true,json:async()=>({})});await f.c.queue;expect(f.onMessage).not.toHaveBeenCalled();
+});
+it('creates one anonymous session when needed and uses it for the join',async()=>{
+ const f=fixture();f.supabase.auth.getSession.mockResolvedValueOnce({data:{session:null}});f.supabase.auth.signInAnonymously.mockResolvedValue({data:{session:{access_token:'auth-token'}},error:null});
+ await connect(f);expect(f.supabase.auth.signInAnonymously).toHaveBeenCalledOnce();expect(f.c.ready).toBe(true);f.c.disconnect();
+});
+
+it('requests a full welcome after a failed initial reconnect with saved credentials',async()=>{
+ const f=fixture();f.fetcher.mockRejectedValueOnce(new Error('Connection lost'));
+ f.c.connect('https://relay.example',{roomId:'TEST',preferredNationId:'PRC',token:'saved-seat-token'});await f.c.queue;
+ f.timers.pending.find(item=>item.ms===500).fn();await f.c.queue;
+ expect(f.last().type).toBe('JOIN_ROOM');expect(f.onMessage).toHaveBeenCalledWith(expect.objectContaining({type:'WELCOME',rules:{}}));f.c.disconnect();
+});
+it('stops if deterministic replay fails instead of silently skipping a turn',async()=>{
+ const f=fixture();await connect(f);f.onMessage.mockImplementation(message=>{if(message.type==='TURN_READY')throw new Error('Replay failed');});
+ f.add({turn:1,phase:'ORDERS',submissions:{}});f.c.sync();await f.c.queue;
+ expect(f.c.stopped).toBe(true);expect(f.onError).toHaveBeenCalledWith('Replay failed');
 });

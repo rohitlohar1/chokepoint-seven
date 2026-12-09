@@ -2,7 +2,7 @@
 
 Edit `public/chokepoint-data.json`, then start a new campaign. The browser imports the same file as its bundled fallback and fetches the deployed JSON at startup. **Load data.json** accepts a complete replacement in the lobby. Imports validate atomically; errors leave the current rules intact. There is no executable JavaScript in a rules file.
 
-`engineVersion` must be `14.0.0`. `version` is optional content-pack metadata and does not control compatibility. The JSON snapshot, not just its version, is embedded in saves and relay journals. A seed is reproducible with the same engine, complete rules, roster, cabinets, and decisions. Upgrading from simulation 13.1.0 requires a new campaign/room.
+`engineVersion` must be `14.0.0`. `version` is optional content-pack metadata and does not control compatibility. The JSON snapshot, not just its version, is embedded in saves and online room history. A seed is reproducible with the same engine, complete rules, roster, cabinets, and decisions. Upgrading from simulation 13.1.0 requires a new campaign/room.
 
 The shipped pack has 40 standalone crises plus six follow-up cards, 16 events, eight cable twists, and six candidates per ministry (24 ministers). The compact UTF-8 rules snapshot must fit within 128 KB, including metadata. The relay frame limit remains 192 KB. The formatted authoring file can be larger.
 

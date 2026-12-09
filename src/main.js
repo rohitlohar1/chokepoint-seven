@@ -78,6 +78,7 @@ function showRelayRoom() {
     <button data-act="home" style="margin-top:24px;padding:12px">LEAVE ROOM</button><p id="relay-error" role="alert"></p></main>`;
 }
 function connectRoom() {
+  if(import.meta.env.PROD&&!import.meta.env.VITE_RELAY_URL)throw new Error('Set VITE_RELAY_URL to your Go API HTTPS URL in the frontend build environment.');
   const nationId=BLOCS_DEF[UI.lobbyIdx].id;
   if(!/^[A-Z0-9-]{1,40}$/.test(UI.roomCode))throw new Error('Use 1–40 letters, numbers, or hyphens for the room code');
   UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;
@@ -85,10 +86,12 @@ function connectRoom() {
   let token='';try{token=localStorage.getItem(key)||'';}catch{}
   relay?.disconnect();
   relay=new RelayClient({
+    supabaseURL:import.meta.env.VITE_SUPABASE_URL,supabaseKey:import.meta.env.VITE_SUPABASE_ANON_KEY,captchaSiteKey:import.meta.env.VITE_TURNSTILE_SITE_KEY,
     onStatus(status){UI.relayStatus=status;const label=$('room-connection');if(label)label.textContent=status;syncRelayControls();},
     onError(message){showToast(message);const e=$('relay-error');if(e)e.textContent=message;},
     onMessage(msg){
       if(msg.type==='WELCOME') {
+        UI.matchState=null;
         try{localStorage.setItem(key,msg.token);localStorage.setItem('chokepoint-last-room',JSON.stringify({roomCode:UI.roomCode,nationId,seed:msg.room.seed,difficulty:msg.room.difficulty,cadence:msg.room.cadence}));}catch{showToast('Reconnect credentials could not be saved; keep this tab open');}
         applyExternalData(msg.rules);UI.playerId=msg.playerId;UI.room=msg.room;
         if(msg.room.status!=='WAITING') {
@@ -110,9 +113,7 @@ function connectRoom() {
       }
     }
   });
-  const url=new URL(import.meta.env.VITE_RELAY_URL||'/ws',location.href);if(url.protocol==='https:')url.protocol='wss:';if(url.protocol==='http:')url.protocol='ws:';if(!['ws:','wss:'].includes(url.protocol))throw new Error('Invalid relay URL');
-  if(location.protocol==='https:'&&url.protocol!=='wss:')throw new Error('Secure relay required');
-  relay.connect(url.href,{roomId:UI.roomCode,preferredNationId:nationId,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
+  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
   $('app').innerHTML='<main style="padding:40px"><h1>Connecting to relay…</h1><button data-act="home">RETURN TO LOBBY</button><p id="relay-error" role="alert"></p></main>';
 }
 function showRelayRecovery() {

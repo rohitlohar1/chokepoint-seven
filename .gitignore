@@ -1,6 +1,10 @@
 node_modules/
 dist/
-server/relay-data/
-server/chokepoint-relay
+.env
 .env.local
 .env.*.local
+server/.env
+server/.env.local
+server/chokepoint-relay
+supabase/.temp/
+.vercel/

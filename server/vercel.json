@@ -1,0 +1,6 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "go",
+  "regions": ["bom1"],
+  "functions": { "main.go": { "maxDuration": 30 } }
+}

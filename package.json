@@ -14,8 +14,11 @@
     "verify": "npm test && npm run build && npm run test:server",
     "check:server": "cd server && go vet ./..."
   },
-  "dependencies": {},
+  "dependencies": {
+    "@supabase/supabase-js": "2.120.0"
+  },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
     "vite": "^6.0.0",
     "vitest": "^2.1.5"
   },

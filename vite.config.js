@@ -19,6 +19,5 @@ export default defineConfig({
       return `export default ${JSON.stringify(JSON.parse(readFileSync(rulesPath,'utf8')))};`;
     },
   }],
-  server: { proxy: { '/ws': { target: 'ws://127.0.0.1:8080', ws: true }, '/health': 'http://127.0.0.1:8080' } },
   test: { environment: 'node' },
 });

@@ -1,252 +1,421 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
-	"net/http"
+	"errors"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
+type memoryStore struct {
+	mu         sync.Mutex
+	rooms      map[string]*storedRoom
+	packs      map[string]json.RawMessage
+	fail       bool
+	collisions int
+}
+
+func newMemoryStore() *memoryStore {
+	return &memoryStore{rooms: map[string]*storedRoom{}, packs: map[string]json.RawMessage{}}
+}
+func cloneRoom(r *Room) *Room {
+	raw, _ := json.Marshal(r)
+	var copy Room
+	_ = json.Unmarshal(raw, &copy)
+	return &copy
+}
+func (s *memoryStore) load(_ context.Context, id string) (*storedRoom, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return nil, errors.New("offline")
+	}
+	r := s.rooms[id]
+	if r == nil {
+		return nil, nil
+	}
+	return &storedRoom{r.Revision, cloneRoom(r.State)}, nil
+}
+func (s *memoryStore) commit(_ context.Context, r *Room, revision int64, _ string, _ bool) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return false, errors.New("offline")
+	}
+	if s.collisions > 0 {
+		s.collisions--
+		return false, nil
+	}
+	current := s.rooms[r.ID]
+	if current == nil && revision != 0 || current != nil && current.Revision != revision {
+		return false, nil
+	}
+	copy := cloneRoom(r)
+	if revision == 0 {
+		s.packs[r.ID] = append(json.RawMessage(nil), r.Rules...)
+	}
+	copy.Rules = nil
+	s.rooms[r.ID] = &storedRoom{revision + 1, copy}
+	return true, nil
+}
+func (s *memoryStore) rules(_ context.Context, id string) (json.RawMessage, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail {
+		return nil, errors.New("offline")
+	}
+	return append(json.RawMessage(nil), s.packs[id]...), nil
+}
+func (s *memoryStore) allow(context.Context, string, string) (bool, error) { return true, nil }
+func (s *memoryStore) user(_ context.Context, bearer string) (string, error) {
+	if bearer == "valid-user-token" {
+		return "user-a", nil
+	}
+	return "", reject(401, "Invalid sign-in")
+}
+func (s *memoryStore) due(context.Context) ([]string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var ids []string
+	for id, r := range s.rooms {
+		if r.State.Status == "ACTIVE" && !r.State.Deadline.IsZero() && !time.Now().Before(r.State.Deadline) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
+func (s *memoryStore) health(context.Context) error {
+	if s.fail {
+		return errors.New("offline")
+	}
+	return nil
+}
 func defaultRules() json.RawMessage {
 	raw, err := os.ReadFile("../public/chokepoint-data.json")
 	if err != nil {
 		panic(err)
 	}
-	// The real browser sends compact JSON; use the shipped content in integration tests.
 	var value any
-	if json.Unmarshal(raw, &value) != nil {
-		panic("invalid default rules")
-	}
-	b, _ := json.Marshal(value)
-	return json.RawMessage(b)
+	_ = json.Unmarshal(raw, &value)
+	compact, _ := json.Marshal(value)
+	return compact
 }
 func settings(nation string) Envelope {
-	return Envelope{Type: "JOIN_ROOM", RoomID: "TEST-ROOM", PreferredNationID: nation, Seed: 123, Cadence: "MANUAL", Difficulty: "Hardcore", RulesHash: "1234567890ABCDEF", Rules: defaultRules(), Cabinet: map[string]string{"treasury": "TR_VOGEL", "defense": "DF_VANCE", "intel": "IN_MORO", "foreign": "FA_OKAFOR"}}
+	return Envelope{Type: "JOIN_ROOM", RoomID: "TEST-ROOM", SessionID: "test-session-0001", PreferredNationID: nation, Seed: 123, Cadence: "MANUAL", Difficulty: "Hardcore", RulesHash: "1234567890ABCDEF", Rules: defaultRules(), Cabinet: map[string]string{"treasury": "TR_VOGEL", "defense": "DF_VANCE", "intel": "IN_MORO", "foreign": "FA_OKAFOR"}}
 }
 func plan(nation string) json.RawMessage {
 	rival := "PRC"
 	if nation == "PRC" {
 		rival = "EAR"
 	}
-	b, _ := json.Marshal(Submission{CrisisChoice: "B", Orders: []string{"pact", "escort"}, StraitID: "malacca", RivalID: rival, Ult: true, Stake: 10, Intent: "HONOUR"})
-	return b
+	raw, _ := json.Marshal(Submission{CrisisChoice: "B", Orders: []string{"pact", "escort"}, StraitID: "malacca", RivalID: rival, Ult: true, Stake: 10, Intent: "HONOUR"})
+	return raw
 }
-func socket(t *testing.T, base string) *websocket.Conn {
+func testServer(store roomStore) *Server {
+	return &Server{store: store, origins: map[string]bool{"https://game.example": true}, cronSecret: strings.Repeat("c", 64), ipSecret: "test-key"}
+}
+func joinPlayer(t *testing.T, s *Server, nation, user string) Envelope {
 	t.Helper()
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(base, "http")+"/ws", nil)
+	m := settings(nation)
+	result, err := s.command(context.Background(), m, user, "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { ws.Close() })
-	return ws
+	m.Token = result["token"].(string)
+	m.Type = "SYNC_ROOM"
+	m.Rules = nil
+	return m
 }
-func send(t *testing.T, c *websocket.Conn, m any) {
+func call(t *testing.T, s *Server, m Envelope, user string) map[string]any {
 	t.Helper()
-	if err := c.WriteJSON(m); err != nil {
-		t.Fatal(err)
-	}
-}
-func receive(t *testing.T, c *websocket.Conn, typ string) map[string]json.RawMessage {
-	t.Helper()
-	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	for i := 0; i < 20; i++ {
-		var m map[string]json.RawMessage
-		if err := c.ReadJSON(&m); err != nil {
-			t.Fatalf("waiting for %s: %v", typ, err)
-		}
-		var actual string
-		_ = json.Unmarshal(m["type"], &actual)
-		if actual == typ {
-			return m
-		}
-	}
-	t.Fatalf("did not receive %s", typ)
-	return nil
-}
-func join(t *testing.T, c *websocket.Conn, nation string) map[string]json.RawMessage {
-	send(t, c, settings(nation))
-	return receive(t, c, "WELCOME")
-}
-func TestRelayIdentityTurnsReconnectAndPersistence(t *testing.T) {
-	dir := t.TempDir()
-	s, err := newServer(dir)
+	result, err := s.command(context.Background(), m, user, "ip")
 	if err != nil {
 		t.Fatal(err)
 	}
-	httpServer := httptest.NewServer(s.handler())
-	defer httpServer.Close()
-	a, b := socket(t, httpServer.URL), socket(t, httpServer.URL)
-	send(t, a, Envelope{Type: "SUBMIT_TURN", Turn: 1})
-	receive(t, a, "ERROR")
-	welcome := join(t, a, "PRC")
-	join(t, b, "EAR")
-	duplicate := socket(t, httpServer.URL)
-	send(t, duplicate, settings("PRC"))
-	receive(t, duplicate, "ERROR")
-	send(t, b, Envelope{Type: "START_GAME"})
-	receive(t, b, "ERROR")
-	send(t, a, Envelope{Type: "START_GAME"})
-	receive(t, a, "ROOM_STATE")
-	send(t, a, Envelope{Type: "SUBMIT_TURN", Turn: 99, Phase: "ORDERS", NationID: "PRC", Submission: plan("PRC")})
-	receive(t, a, "ERROR")
-	send(t, a, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "EAR", Submission: plan("EAR")})
-	receive(t, a, "ERROR")
-	send(t, a, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "PRC", Submission: plan("PRC")})
-	receive(t, a, "ROOM_STATE")
-	send(t, a, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "PRC", Submission: plan("PRC")})
-	receive(t, a, "ERROR")
-	send(t, b, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "EAR", Submission: json.RawMessage(`{"orders":["exploit"]}`)})
-	receive(t, b, "ERROR")
-	send(t, b, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "EAR", Submission: plan("EAR")})
-	ready := receive(t, b, "TURN_READY")
-	var entry Entry
-	if err := json.Unmarshal(ready["entry"], &entry); err != nil {
-		t.Fatal(err)
+	return result
+}
+func TestConcurrentInstancesCommitExactlyOneTurn(t *testing.T) {
+	store := newMemoryStore()
+	a, b := testServer(store), testServer(store)
+	first := joinPlayer(t, a, "PRC", "user-a")
+	second := joinPlayer(t, b, "EAR", "user-b")
+	start := first
+	start.Type = "START_GAME"
+	call(t, a, start, "user-a")
+	first.Type = "SUBMIT_TURN"
+	first.NationID = "PRC"
+	first.Turn = 1
+	first.Phase = "ORDERS"
+	first.Submission = plan("PRC")
+	second.Type = "SUBMIT_TURN"
+	second.NationID = "EAR"
+	second.Turn = 1
+	second.Phase = "ORDERS"
+	second.Submission = plan("EAR")
+	store.collisions = 2
+	errs := make(chan error, 2)
+	var wg sync.WaitGroup
+	for _, test := range []struct {
+		s    *Server
+		m    Envelope
+		user string
+	}{{a, first, "user-a"}, {b, second, "user-b"}} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := test.s.command(context.Background(), test.m, test.user, "ip")
+			errs <- err
+		}()
 	}
-	if entry.Turn != 1 || len(entry.Submissions) != 2 {
-		t.Fatal("lost canonical submissions")
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	send(t, b, Envelope{Type: "SUBMIT_TURN", Turn: 1, Phase: "ORDERS", NationID: "EAR", Submission: plan("EAR")})
-	receive(t, b, "ERROR")
-	var reconnectToken string
-	_ = json.Unmarshal(welcome["token"], &reconnectToken)
-	c := socket(t, httpServer.URL)
-	m := settings("PRC")
-	m.Token = reconnectToken
-	send(t, c, m)
-	restored := receive(t, c, "WELCOME")
-	var history []Entry
-	_ = json.Unmarshal(restored["history"], &history)
-	if len(history) != 1 {
-		t.Fatal("reconnect must receive all completed turns")
+	room, _ := store.load(context.Background(), first.RoomID)
+	if len(room.State.History) != 1 || len(room.State.History[0].Submissions) != 2 || room.State.Turn != 2 {
+		t.Fatal("concurrent submit lost or duplicated orders")
 	}
-	stranger := socket(t, httpServer.URL)
-	m.Token = "stolen-player-id"
-	send(t, stranger, m)
-	receive(t, stranger, "ERROR")
-	late := socket(t, httpServer.URL)
-	send(t, late, settings("NAU"))
-	receive(t, late, "ERROR")
-	s.mu.Lock()
-	copyServer, e := newServer(dir)
-	s.mu.Unlock()
-	if e != nil {
-		t.Fatal(e)
-	}
-	if copyServer.rooms["TEST-ROOM"].Turn != 2 || len(copyServer.rooms["TEST-ROOM"].History) != 1 {
-		t.Fatal("journal failed to restore")
-	}
-	stat, e := os.Stat(filepath.Join(dir, "TEST-ROOM.json"))
-	if e != nil || stat.Mode().Perm() != 0600 {
-		t.Fatal("reconnect tokens must be stored privately")
+	if _, err := a.command(context.Background(), first, "user-a", "ip"); err == nil {
+		t.Fatal("old turn accepted")
 	}
 }
-func TestOriginEnforcement(t *testing.T) {
-	s, _ := newServer("")
-	server := httptest.NewServer(s.handler())
-	defer server.Close()
-	headers := http.Header{"Origin": []string{"https://untrusted.example"}}
-	_, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/ws", headers)
-	if err == nil || response == nil || response.StatusCode != http.StatusForbidden {
-		t.Fatal("foreign origin accepted")
+func TestPrivateSnapshotsAndReconnectOwnership(t *testing.T) {
+	store := newMemoryStore()
+	s := testServer(store)
+	a := joinPlayer(t, s, "PRC", "user-a")
+	b := joinPlayer(t, s, "EAR", "user-b")
+	m := a
+	m.Type = "START_GAME"
+	call(t, s, m, "user-a")
+	m.Type = "SUBMIT_TURN"
+	m.Turn = 1
+	m.Phase = "ORDERS"
+	m.NationID = "PRC"
+	m.Submission = plan("PRC")
+	call(t, s, m, "user-a")
+	response := call(t, s, b, "user-b")
+	raw, _ := json.Marshal(response)
+	if strings.Contains(string(raw), a.Token) || strings.Contains(string(raw), "crisisChoice") || strings.Contains(string(raw), "user-a") {
+		t.Fatal("snapshot leaked credentials or pending orders")
+	}
+	forged := a
+	forged.NationID = "EAR"
+	forged.Type = "SUBMIT_TURN"
+	forged.Turn = 1
+	forged.Phase = "ORDERS"
+	forged.Submission = plan("EAR")
+	if _, err := s.command(context.Background(), forged, "user-a", "ip"); err == nil {
+		t.Fatal("other nation's orders accepted")
+	}
+	if _, err := s.command(context.Background(), a, "attacker", "ip"); err == nil {
+		t.Fatal("another user reused a seat token")
+	}
+	reconnect := settings("PRC")
+	reconnect.Token = a.Token
+	reconnect.SessionID = "new-session-00002"
+	call(t, testServer(store), reconnect, "user-a")
+	if _, err := s.command(context.Background(), a, "user-a", "ip"); err == nil {
+		t.Fatal("superseded tab retained control")
+	}
+	reconnect.Token = ""
+	call(t, s, reconnect, "user-a") // Recover a lost welcome response using verified identity.
+}
+func TestStorageFailureAndDeadlineRecovery(t *testing.T) {
+	store := newMemoryStore()
+	s := testServer(store)
+	a := joinPlayer(t, s, "PRC", "user-a")
+	joinPlayer(t, s, "EAR", "user-b")
+	m := a
+	m.Type = "START_GAME"
+	call(t, s, m, "user-a")
+	store.mu.Lock()
+	r := store.rooms[a.RoomID].State
+	r.Cadence = "2M"
+	r.Deadline = time.Now().Add(-3 * time.Minute)
+	store.fail = true
+	store.mu.Unlock()
+	if _, err := s.command(context.Background(), a, "user-a", "ip"); err == nil {
+		t.Fatal("storage failure ignored")
+	}
+	store.fail = false
+	if n, err := testServer(store).sweep(context.Background()); err != nil || n != 1 {
+		t.Fatal(n, err)
+	}
+	saved, _ := store.load(context.Background(), a.RoomID)
+	if saved.State.Turn != 3 || len(saved.State.History) != 2 || !saved.State.Deadline.After(time.Now()) {
+		t.Fatal("missed deadlines were not caught up")
+	}
+	n, err := s.sweep(context.Background())
+	if err != nil || n != 0 {
+		t.Fatal("sweep duplicated turns", err)
 	}
 }
-func TestDeadlineAndSummitTransitions(t *testing.T) {
-	s, _ := newServer(t.TempDir())
-	r := &Room{ID: "TIMED", Turn: 5, Phase: "ORDERS", Status: "ACTIVE", Cadence: "2M", Pending: map[string]json.RawMessage{}, Hashes: map[string]string{}, Players: []*Seat{{ID: "one", NationID: "PRC"}, {ID: "two", NationID: "EAR"}}, Deadline: time.Now().Add(-time.Minute), Updated: time.Now()}
-	s.rooms[r.ID] = r
-	s.sweep(time.Now())
-	if r.Turn != 5 || r.Phase != "VOTE" || len(r.History) != 1 {
-		t.Fatal("turn five must enter summit")
-	}
+func TestStaleCommandsStillSaveDeadlineProgress(t *testing.T) {
+	store := newMemoryStore()
+	s := testServer(store)
+	a := joinPlayer(t, s, "PRC", "user-a")
+	joinPlayer(t, s, "EAR", "user-b")
+	start := a
+	start.Type = "START_GAME"
+	call(t, s, start, "user-a")
+	r := store.rooms[a.RoomID].State
+	r.Cadence = "2M"
 	r.Deadline = time.Now().Add(-time.Second)
-	s.sweep(time.Now())
-	if r.Turn != 6 || r.Phase != "ORDERS" {
-		t.Fatal("summit must advance once")
+	stale := a
+	stale.Type = "SUBMIT_TURN"
+	stale.NationID = "PRC"
+	stale.Turn = 1
+	stale.Phase = "ORDERS"
+	stale.Submission = plan("PRC")
+	if _, err := s.command(context.Background(), stale, "user-a", "ip"); err == nil {
+		t.Fatal("late command accepted")
 	}
-	r.Turn = 15
-	r.Deadline = time.Now().Add(-time.Second)
-	s.sweep(time.Now())
-	if r.Status != "COMPLETE" || !r.Deadline.IsZero() {
-		t.Fatal("final turn must stop the clock")
-	}
-	previous := len(r.History)
-	s.sweep(time.Now().Add(time.Hour))
-	if len(r.History) != previous {
-		t.Fatal("completed game advanced")
+	saved, _ := store.load(context.Background(), a.RoomID)
+	if saved.State.Turn != 2 || len(saved.State.History) != 1 {
+		t.Fatal("expired turn was lost on error")
 	}
 }
-func TestValidationAndBoundedRooms(t *testing.T) {
-	for _, raw := range []string{`{"crisisChoice":"B","orders":["pact","pact"],"straitId":"malacca","rivalId":"EAR","stake":10,"intent":"HONOUR"}`, `{"vote":"INVALID"}`, `{"vote":"AYE","unexpected":true}`} {
-		phase := "ORDERS"
-		if strings.Contains(raw, "vote") {
-			phase = "VOTE"
-		}
-		if validateSubmission(json.RawMessage(raw), "PRC", phase) == nil {
-			t.Fatal("invalid submission accepted")
-		}
+func TestCampaignIncludesSummitsAndStopsAt15(t *testing.T) {
+	r := &Room{Status: "ACTIVE", Turn: 1, Phase: "ORDERS", Cadence: "2M", Deadline: time.Now().Add(-time.Hour), Pending: map[string]json.RawMessage{}, Hashes: map[string]string{}}
+	if !catchUp(r, time.Now()) || r.Status != "COMPLETE" || r.Turn != 15 || len(r.History) != 17 || !r.Deadline.IsZero() {
+		t.Fatal("campaign deadline boundaries wrong")
 	}
-	if validateSubmission(plan("PRC"), "PRC", "ORDERS") != nil {
-		t.Fatal("valid plan rejected")
-	}
-	s, _ := newServer("")
-	s.rooms["OLD"] = &Room{ID: "OLD", Updated: time.Now().Add(-73 * time.Hour)}
-	s.sweep(time.Now())
-	if len(s.rooms) != 0 {
-		t.Fatal("expired room retained")
+	if r.History[5].Turn != 5 || r.History[5].Phase != "VOTE" || r.History[11].Turn != 10 || r.History[11].Phase != "VOTE" {
+		t.Fatal("summits missing")
 	}
 }
-func TestPersistenceFailureDoesNotAdvance(t *testing.T) {
-	s, _ := newServer("")
-	s.dir = filepath.Join(t.TempDir(), "missing", "directory")
-	r := &Room{ID: "TEST", Turn: 1, Phase: "ORDERS", Status: "ACTIVE", Pending: map[string]json.RawMessage{"PRC": plan("PRC")}, History: []Entry{}, Hashes: map[string]string{}}
-	if s.advance(r) == nil {
-		t.Fatal("expected disk failure")
-	}
-	if r.Turn != 1 || len(r.History) != 0 || r.Pending["PRC"] == nil {
-		t.Fatal("disk failure committed a turn")
-	}
-}
-
-func TestCustomCabinetsUseFrozenRoomRules(t *testing.T) {
-	s, err := newServer("")
-	if err != nil {
-		t.Fatal(err)
-	}
+func TestFrozenCabinetsAndInvalidSubmissions(t *testing.T) {
+	s := testServer(newMemoryStore())
 	host := settings("PRC")
 	host.Cabinet["treasury"] = "TR_DIALLO"
-	host.Cabinet["defense"] = "DF_PARK"
-	host.Cabinet["intel"] = "IN_BASU"
-	host.Cabinet["foreign"] = "FA_MENSAH"
-	c := &connection{out: make(chan []byte, 32), done: make(chan struct{})}
-	r, _, err := s.join(c, host)
-	if err != nil {
-		t.Fatal(err)
-	}
+	call(t, s, host, "user-a")
 	joining := settings("EAR")
 	joining.Rules = json.RawMessage(strings.ReplaceAll(string(joining.Rules), "TR_VOGEL", "TR_FORGED"))
 	joining.Cabinet["treasury"] = "TR_FORGED"
-	if _, _, err = s.join(c, joining); err == nil {
-		t.Fatal("accepted a minister absent from the frozen room rules")
-	}
-	joining.Cabinet["treasury"] = "TR_DIALLO"
-	if _, _, err = s.join(c, joining); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(r.Rules), "TR_VOGEL") {
+	if _, err := s.command(context.Background(), joining, "user-b", "ip"); err == nil {
 		t.Fatal("joiner replaced frozen rules")
 	}
-	if len(host.Rules) > 128*1024 {
-		t.Fatal("shipped rules exceed relay budget")
+	joining.Cabinet["treasury"] = "TR_DIALLO"
+	call(t, s, joining, "user-b")
+	for _, raw := range []string{`null`, `{"orders":["exploit"]}`, `{"vote":"AYE","extra":true}`} {
+		if validateSubmission(json.RawMessage(raw), "PRC", "ORDERS") == nil {
+			t.Fatal("invalid orders accepted")
+		}
 	}
-	frame, _ := json.Marshal(host)
-	if len(frame) > maxFrame {
-		t.Fatal("join frame exceeds relay limit")
+	if validateSubmission(plan("PRC"), "PRC", "ORDERS") != nil {
+		t.Fatal("valid orders rejected")
+	}
+}
+func TestHTTPAuthCORSBodyLimitsAndCronSecret(t *testing.T) {
+	s := testServer(newMemoryStore())
+	for _, test := range []struct {
+		method, path, auth, body, origin string
+		status                           int
+	}{
+		{"OPTIONS", "/room", "", "", "https://game.example", 204},
+		{"POST", "/room", "", `{}`, "https://evil.example", 403},
+		{"POST", "/room", "", `{}`, "https://game.example", 401},
+		{"POST", "/room", "Bearer invalid-user", `{}`, "https://game.example", 401},
+		{"POST", "/room", "Bearer valid-user-token", `{} {}`, "https://game.example", 400},
+		{"POST", "/room", "Bearer valid-user-token", strings.Repeat(" ", maxFrame) + `{}`, "https://game.example", 400},
+		{"GET", "/internal/sweep", "", "", "", 405},
+		{"POST", "/internal/sweep", "Bearer wrong", "{}", "", 403},
+		{"POST", "/internal/sweep", "Bearer " + s.cronSecret, "{}", "", 200},
+		{"GET", "/health", "", "", "", 200},
+		{"GET", "/ws", "", "", "", 404},
+	} {
+		req := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", test.auth)
+		req.Header.Set("Origin", test.origin)
+		response := httptest.NewRecorder()
+		s.handler().ServeHTTP(response, req)
+		if response.Code != test.status {
+			t.Fatalf("%s %s: got %d want %d: %s", test.method, test.path, response.Code, test.status, response.Body.String())
+		}
+		if response.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("room responses can be cached")
+		}
+	}
+}
+func TestConfigurationAndTrustedClientIP(t *testing.T) {
+	valid := map[string]string{"SUPABASE_URL": "https://test.supabase.co", "SUPABASE_SERVICE_ROLE_KEY": strings.Repeat("k", 64), "RELAY_CRON_SECRET": strings.Repeat("c", 64), "ALLOWED_ORIGINS": "https://game.example", "VERCEL": "1"}
+	s, err := configuredServer(func(k string) string { return valid[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", "/health", nil)
+	req.RemoteAddr = "192.0.2.1:1234"
+	req.Header.Set("X-Vercel-Forwarded-For", "2001:db8:1:2::1")
+	ip := s.clientIP(req)
+	req.Header.Set("X-Vercel-Forwarded-For", "2001:db8:1:2::99")
+	if s.clientIP(req) != ip {
+		t.Fatal("IPv6 rotation bypass")
+	}
+	s.vercel = false
+	a := s.clientIP(req)
+	req.Header.Set("X-Vercel-Forwarded-For", "8.8.8.8")
+	if s.clientIP(req) != a {
+		t.Fatal("untrusted proxy header accepted")
+	}
+	for _, key := range []string{"SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "RELAY_CRON_SECRET", "ALLOWED_ORIGINS"} {
+		old := valid[key]
+		valid[key] = ""
+		if _, err := configuredServer(func(k string) string { return valid[k] }); err == nil {
+			t.Fatal("missing configuration accepted", key)
+		}
+		valid[key] = old
+	}
+}
+
+func TestDesyncRecoveryReplaysCanonicalHistory(t *testing.T) {
+	store := newMemoryStore()
+	s := testServer(store)
+	a := joinPlayer(t, s, "PRC", "user-a")
+	b := joinPlayer(t, s, "EAR", "user-b")
+	start := a
+	start.Type = "START_GAME"
+	call(t, s, start, "user-a")
+	for _, test := range []struct {
+		m            Envelope
+		user, nation string
+	}{{a, "user-a", "PRC"}, {b, "user-b", "EAR"}} {
+		m := test.m
+		m.Type = "SUBMIT_TURN"
+		m.Turn = 1
+		m.Phase = "ORDERS"
+		m.NationID = test.nation
+		m.Submission = plan(test.nation)
+		call(t, s, m, test.user)
+	}
+	ack := a
+	ack.Type = "HASH_ACK"
+	ack.Turn = 1
+	ack.Phase = "ORDERS"
+	ack.NationID = "PRC"
+	ack.StateHash = "1111111111111111"
+	call(t, s, ack, "user-a")
+	ack = b
+	ack.Type = "HASH_ACK"
+	ack.Turn = 1
+	ack.Phase = "ORDERS"
+	ack.NationID = "EAR"
+	ack.StateHash = "2222222222222222"
+	if call(t, s, ack, "user-b")["desync"] != true {
+		t.Fatal("state mismatch not detected")
+	}
+	reconnect := settings("EAR")
+	reconnect.Token = b.Token
+	response := call(t, s, reconnect, "user-b")
+	if response["desync"] != false || len(response["history"].([]Entry)) != 1 {
+		t.Fatal("canonical replay could not recover a desync")
 	}
 }
