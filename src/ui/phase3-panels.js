@@ -11,7 +11,7 @@ function esc(v) {
   return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-export function renderCampaignPane(state, staged, relayCovertOps = null) {
+export function renderCampaignPane(state, staged, relayCovertOps = null, subTab = 'TECH_SUPPLY') {
   const meId = state.humanId;
   const me = state.blocs[meId];
   const rState = state.research?.[meId] || { unlocked: [], activeTechId: null, progress: {} };
@@ -35,16 +35,16 @@ export function renderCampaignPane(state, staged, relayCovertOps = null) {
       const pct = Math.min(100, Math.round((prog / tech.cost) * 100));
       const picked = staged.researchAction?.techId === tech.id;
       return `
-        <div class="p1-contract-row" style="border-left-color:${branch.color};opacity:${reqMet || unlocked ? 1 : 0.55}">
-          <div class="p1-contract-top">
+        <div class="p1-contract-row" style="border-left-color:${branch.color};opacity:${reqMet || unlocked ? 1 : 0.55};padding:6px 8px;gap:4px">
+          <div class="p1-contract-top" style="font-size:11px">
             <span>T${tech.tier} · ${esc(tech.name)}</span>
             <span class="mono p1-chip ${unlocked ? 'ok' : picked ? 'warn' : ''}">${unlocked ? 'UNLOCKED' : `${prog}/${tech.cost} TR`}</span>
           </div>
           <div class="p1-bar-track"><div class="p1-bar-fill" style="width:${pct}%;background:${branch.color}"></div></div>
-          <div class="p1-contract-sub">${esc(tech.summary)}</div>
+          <div class="p1-contract-sub" style="font-size:10px;line-height:1.28">${esc(tech.summary)}</div>
           ${!unlocked ? `
-            <div style="margin-top:4px">
-              <button data-p3-research="${tech.id}" class="p1-choice-btn mono" aria-pressed="${picked}" ${!reqMet || me.stats.treasury < 4 ? 'disabled' : ''}>
+            <div style="margin-top:2px">
+              <button data-p3-research="${tech.id}" class="p1-choice-btn mono" style="padding:3px 7px;font-size:9.5px" aria-pressed="${picked}" ${!reqMet || me.stats.treasury < 4 ? 'disabled' : ''}>
                 ${picked ? 'Staged: Fund 4 TR ✓' : reqMet ? 'Fund 4 TR' : 'Requires Tier 1'}
               </button>
             </div>` : ''}
@@ -188,86 +188,120 @@ export function renderCampaignPane(state, staged, relayCovertOps = null) {
       <div class="p1-contract-sub">${esc(o.report || 'Agents in position.')}</div>
     </div>`).join('');
 
+  const subTabs = [
+    ['TECH_SUPPLY', 'Research & Supply'],
+    ['FLEETS_SHOCKS', `Fleets & Shocks${shocks.length ? ` (${shocks.length})` : ''}`],
+    ['GEO_LEGACIES', `Geography & Legacies${unclaimedLegacies.length ? ` (${unclaimedLegacies.length})` : ''}`],
+    ['COVERT', `Covert Ops (${covertBadge})`]
+  ];
+  const activeSub = subTabs.some(([id]) => id === subTab) ? subTab : 'TECH_SUPPLY';
+
+  let bodyHtml = '';
+  if (activeSub === 'TECH_SUPPLY') {
+    bodyHtml = `
+      <div class="p1-grid-2" style="flex:1;min-height:0">
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Focused Research Branches</h3>
+            <span class="p1-meta-note mono">4 TR / turn · competes with defense</span>
+          </div>
+          <div class="p1-grid-2" style="gap:8px">${researchHtml}</div>
+        </div>
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Strategic Supply Chains</h3>
+            <span class="p1-meta-note mono">${hasSubst ? 'Substitution Active (−50% shock)' : 'Shortage below 25'}</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${supplyHtml}</div>
+        </div>
+      </div>`;
+  } else if (activeSub === 'FLEETS_SHOCKS') {
+    bodyHtml = `
+      <div class="p1-grid-2" style="flex:1;min-height:0">
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Persistent Naval Taskforces</h3>
+            <span class="p1-meta-note mono">Fuel, range &amp; readiness persist</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${tfHtml}</div>
+        </div>
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Conditional World Shocks</h3>
+            <span class="p1-meta-note mono">${shocks.length} active/telegraphed · cap 2</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${shockHtml}</div>
+        </div>
+      </div>`;
+  } else if (activeSub === 'GEO_LEGACIES') {
+    bodyHtml = `
+      <div class="p1-grid-2" style="flex:1;min-height:0">
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Projects That Change Geography</h3>
+            <span class="p1-meta-note mono">Permanent global corridor shifts</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${geoHtml}</div>
+        </div>
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Maritime Legacies</h3>
+            <span class="p1-meta-note mono">${unclaimedLegacies.length} site(s) on map</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${legacyHtml}</div>
+        </div>
+      </div>`;
+  } else {
+    bodyHtml = `
+      <div class="p1-grid-2" style="flex:1;min-height:0">
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Stage Covert Operation</h3>
+            <span class="mono p1-chip ${state.mode === 'RELAY' ? 'ok' : 'violet'}">${covertBadge}</span>
+          </div>
+          <div class="p1-meta-note">${state.mode === 'RELAY'
+            ? 'Relay mode seals covert cells on the server with private CSPRNG and filtered per-seat views.'
+            : 'Solo/Hotseat applies fog-of-war filtering per active chair; Relay multiplayer seals covert ops server-side.'}</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <label class="mono" style="font-size:10px;color:#9AA3B8">Target:</label>
+            <select id="p3-covert-target" class="p1-select" style="width:auto;min-width:190px">
+              ${rivals.map(r => `<option value="${r.id}" ${r.id === covertTarget ? 'selected' : ''}>${esc(r.name)} (${r.code})</option>`).join('')}
+            </select>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            ${COVERT_OPS_DEF.map(op => {
+              const picked = staged.covertAction?.opType === op.id;
+              return `
+                <div class="p1-contract-row" style="border-left-color:${op.color}">
+                  <div class="p1-contract-top">
+                    <span>${esc(op.name)}</span>
+                    <button data-p3-covert="${op.id}" class="p1-choice-btn mono" aria-pressed="${picked}" ${hasPrepOp || me.stats.treasury < op.cost ? 'disabled' : ''}>
+                      ${picked ? 'Staged ✓' : `Stage (${op.cost} TR · ${op.prepTurns}T)`}
+                    </button>
+                  </div>
+                  <div class="p1-contract-sub">${esc(op.summary)}</div>
+                </div>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Active Cells &amp; Intelligence Dossiers</h3>
+            <span class="p1-meta-note mono">${covertList.length} visible to your chair</span>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">${covertLogHtml || '<div class="p1-meta-note">No active or exposed covert dossiers yet.</div>'}</div>
+        </div>
+      </div>`;
+  }
+
   return `
-    <div class="p1-panel" style="padding:10px 14px;flex-direction:row;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <span class="mono" style="font-size:11px;font-weight:700;color:#2FD6B5">STAGE: ${esc(stage.name.toUpperCase())} (T${stage.from}–T${stage.to}) · ${esc(scenario.name.toUpperCase())}</span>
-      <span class="mono" style="font-size:10.5px;color:#9AA3B8">Research unlocked: ${rState.unlocked.length}/8 · Chronicle entries: ${(state.chronicle || []).length}</span>
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;flex:none">
+      <div class="seg-tabs mono" role="tablist" aria-label="Campaign sections">
+        ${subTabs.map(([id, label]) => `<button data-p3-subtab="${id}" role="tab" aria-selected="${id === activeSub}" class="seg-tab">${esc(label)}</button>`).join('')}
+      </div>
+      <span class="mono" style="font-size:10.5px;color:#2FD6B5;font-weight:700">${esc(stage.name.toUpperCase())} (T${stage.from}–T${stage.to}) · ${esc(scenario.name.toUpperCase())}</span>
     </div>
-
-    <div class="p1-grid-2">
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Focused Research Branches</h3>
-          <span class="p1-meta-note mono">4 TR / turn · competes with defense</span>
-        </div>
-        <div class="p1-grid-2" style="gap:10px">${researchHtml}</div>
-      </div>
-
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Strategic Supply Chains</h3>
-          <span class="p1-meta-note mono">${hasSubst ? 'Substitution Active (−50% shock)' : 'Shortage below 25'}</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px">${supplyHtml}</div>
-      </div>
-    </div>
-
-    <div class="p1-grid-2">
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Persistent Naval Taskforces</h3>
-          <span class="p1-meta-note mono">Fuel, range &amp; readiness persist</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px">${tfHtml}</div>
-      </div>
-
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Conditional World Shocks &amp; Geography</h3>
-          <span class="p1-meta-note mono">${shocks.length} active/telegraphed</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px">
-          ${shockHtml}
-          <div class="mono" style="font-size:10px;font-weight:700;color:#FFB627;margin-top:6px;letter-spacing:0.08em">PROJECTS THAT CHANGE GEOGRAPHY</div>
-          ${geoHtml}
-        </div>
-      </div>
-    </div>
-
-    <div class="p1-grid-2">
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Maritime Legacies</h3>
-          <span class="p1-meta-note mono">${unclaimedLegacies.length} site(s) on map</span>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px">${legacyHtml}</div>
-      </div>
-
-      <div class="p1-panel">
-        <div class="p1-panel-head">
-          <h3>Covert Operations</h3>
-          <span class="mono p1-chip ${state.mode === 'RELAY' ? 'ok' : 'violet'}">${covertBadge}</span>
-        </div>
-        <div class="p1-meta-note">${state.mode === 'RELAY'
-          ? 'Relay mode seals covert cells on the server with private CSPRNG and filtered per-seat views.'
-          : 'Solo/Hotseat applies fog-of-war filtering per active chair; Relay multiplayer seals covert ops server-side.'}</div>
-        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <label class="mono" style="font-size:10px;color:#9AA3B8">Target:</label>
-          <select id="p3-covert-target" class="p1-select" style="width:auto;min-width:170px">
-            ${rivals.map(r => `<option value="${r.id}" ${r.id === covertTarget ? 'selected' : ''}>${esc(r.name)} (${r.code})</option>`).join('')}
-          </select>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          ${COVERT_OPS_DEF.map(op => {
-            const picked = staged.covertAction?.opType === op.id;
-            return `<button data-p3-covert="${op.id}" class="p1-choice-btn mono" aria-pressed="${picked}" ${hasPrepOp || me.stats.treasury < op.cost ? 'disabled' : ''}>
-              ${picked ? `Staged ${op.name} ✓` : `${op.name} (${op.cost} TR)`}
-            </button>`;
-          }).join('')}
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px">${covertLogHtml || '<div class="p1-meta-note">No active or exposed covert dossiers.</div>'}</div>
-      </div>
-    </div>`;
+    ${bodyHtml}`;
 }
 
 export function renderDebriefChronicle(state) {

@@ -2,6 +2,7 @@ import './styles/resolution.css';
 import './styles/relay.css';
 import './styles/social.css';
 import './styles/phase1.css';
+import './styles/command-deck.css';
 import {RoomHub, playerName, friendStandings, turnStandingsView} from './ui/room-hub.js';
 import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
 import {
@@ -10,6 +11,11 @@ import {
 } from './ui/phase1-panels.js';
 import { renderCongressPane, renderDoctrineSpecialistsPane } from './ui/phase2-panels.js';
 import { renderCampaignPane, renderDebriefChronicle } from './ui/phase3-panels.js';
+import { mountTacticalGlobe } from './ui/globe3d.js';
+import {
+  renderTutorialModal, renderLiveCoachBar, hasSeenTutorial, markTutorialSeen,
+  disposeTutorialGlobe, getTourKeyForContext, getSectionSteps
+} from './ui/tutorial.js';
 import { createStorage, MAX_SAVE_BYTES } from "./game/storage.js";
 import { RelayClient } from "./net/relay.js";
 import {
@@ -64,7 +70,8 @@ const UI = {
   difficulty: 'Standard', mode: 'SOLO', seedInput: String(crypto.getRandomValues(new Uint32Array(1))[0] || 20261208),
   roomCode: newRelayRoomCode(), displayName:'', cadence: '24H', savedMeta: null, state: null, showTour: false,
   cableOptKey: 'B', pickedOrders: ['pact', 'escort'], selectedStrait: 'malacca', selectedRival: 'EAR',
-  redPhonePick: null, ult: true, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1,
+  redPhonePick: null, ult: false, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1,
+  congressSubTab: 'FLOOR', doctrineSubTab: 'DOCTRINES',
   tableTab: 'ORDERS',
   mapLayers: { lanes: true, contracts: true, ports: true },
   draftContract: { originId: 'SIN', destId: 'ROT', cargoId: 'containers', duration: 3, coverage: 'INSURED' },
@@ -90,7 +97,18 @@ const UI = {
   stagedGeoProjectAction: null,
   stagedLegacyAction: null,
   stagedCovertAction: null,
-  covertTargetId: 'EAR'
+  covertTargetId: 'EAR',
+  lobbyInspectorTab: 'DOSSIER',
+  mapViewMode: '2D',
+  slipTab: 'CABINET',
+  campaignSubTab: 'TECH_SUPPLY',
+  debriefTab: 'REPLAY',
+  showTutorial: false,
+  tutorialStep: 0,
+  tutStraitDemo: { hormuz: 'contested', malacca: 'open', suez: 'escorted', panama: 'open', taiwan: 'blockaded', natl: 'open' },
+  tutCableDemo: 'B',
+  tutCardDemo: ['pact', 'escort'],
+  coachActive: false
 };
 
 function resetPhase1Drafts(state) {
@@ -124,6 +142,11 @@ function resetPhase1Drafts(state) {
 
 const $ = (id) => document.getElementById(id);
 let MOUNTED_SCREEN = '', RADAR_CUR = [...BLOCS_DEF[6].radar], RADAR_RAF = null, TOAST_T = null;
+let lobbyGlobe = null, tableGlobe = null;
+function disposeScreenGlobes() {
+  if (lobbyGlobe) { lobbyGlobe.dispose(); lobbyGlobe = null; }
+  if (tableGlobe) { tableGlobe.dispose(); tableGlobe = null; }
+}
 
 let relay=null, relayRoomMarkup='';
 let relayToastQueue=[],relayToastTimer=null;
@@ -308,34 +331,33 @@ function transitionScreen(mountFn, patchFn) {
   const hadContent = app.childElementCount > 0;
   let ghost = null;
   if (hadContent) {
-    const sy = window.scrollY;
     ghost = document.createElement('div');
     ghost.className = 'transition-ghost';
-    ghost.style.top = (-sy) + 'px';
     ghost.style.opacity = '1';
-    ghost.style.transform = 'scale(1)';
+    ghost.style.transform = 'perspective(1400px) translateZ(0px) rotateX(0deg) scale(1)';
+    ghost.style.filter = 'blur(0px)';
     ghost.innerHTML = app.innerHTML;
-    const resolutionScroll=app.querySelector('.resolution-layout')?.scrollTop;
-    if(resolutionScroll!==undefined)ghost.querySelector('.resolution-layout').scrollTop=resolutionScroll;
+    ghost.querySelectorAll('canvas').forEach(c => c.remove());
     ghost.querySelectorAll('[id]').forEach(el => el.removeAttribute('id'));
     document.body.appendChild(ghost);
   }
+  disposeScreenGlobes();
   app.style.transition = 'none';
   app.style.opacity = hadContent ? '0' : '1';
-  app.style.transform = hadContent ? 'translateY(4px)' : 'none';
+  app.style.transform = hadContent ? 'perspective(1400px) translateZ(34px) rotateX(-1.6deg) scale(1.012)' : 'none';
   mountFn();
   patchFn();
-  if (hadContent && window.scrollY !== 0) window.scrollTo(0, 0);
   if (hadContent) {
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         app.style.transition = '';
         app.style.opacity = '1';
-        app.style.transform = 'translateY(0)';
+        app.style.transform = 'none';
         if (ghost) {
           ghost.style.opacity = '0';
-          ghost.style.transform = 'scale(0.994)';
-          setTimeout(() => ghost.remove(), 200);
+          ghost.style.transform = 'perspective(1400px) translateZ(-90px) rotateX(2.2deg) scale(0.975)';
+          ghost.style.filter = 'blur(2px)';
+          setTimeout(() => ghost.remove(), 290);
         }
       });
     });
@@ -343,112 +365,144 @@ function transitionScreen(mountFn, patchFn) {
 }
 
 // =========================================================================
-// 4A. SCREEN 01A · SELECT BLOC
+// 4A. SCREEN 01A · SELECT BLOC (ZERO-SCROLL COMMAND LOBBY + LIVE 3D GLOBE)
 // =========================================================================
 function mountSelectShell() {
   const levels = [['Standard', TEAL], ['Hardcore', AMBER], ['Chaos', RED]];
   $('app').innerHTML = `
-    <div style="min-height:100vh;display:flex;flex-wrap:wrap">
-      <main style="flex:999 1 640px;min-width:0;padding:36px 40px 32px;display:flex;flex-direction:column;gap:24px">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-          <span style="font-weight:900;font-stretch:122%;font-size:16px;letter-spacing:0.12em">CHOKEPOINT</span>
-          <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <span id="lobby-turns-meta" class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8">${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS</span>
+    <div class="deck-screen lobby-shell">
+      <main class="lobby-main">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;flex:none">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span aria-hidden="true" style="width:18px;height:18px;background:conic-gradient(#FF5436 25%,#FFB627 0 50%,#2FD6B5 0 75%,#5B8CFF 0);transform:rotate(45deg)"></span>
+            <span style="font-weight:900;font-stretch:122%;font-size:16px;letter-spacing:0.12em">CHOKEPOINT</span>
+            <span id="lobby-turns-meta" class="mono" style="font-size:10.5px;font-weight:500;color:#9AA3B8">${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <button data-act="open-tutorial" class="mono pill-btn" style="padding:5px 11px;border:1px solid #2FD6B5;color:#2FD6B5;background:rgba(47,214,181,0.08);font-size:10px;font-weight:700;letter-spacing:0.08em">★ INTERACTIVE TUTORIAL</button>
             <div class="mono" style="display:inline-flex;border:1px solid #27304A;background:#0C111F;font-size:10px;font-weight:600">
               ${['SOLO','HOTSEAT','RELAY'].map(m => `<button class="pill-btn" data-mode="${m}" style="padding:5px 10px">${m}</button>`).join('')}
             </div>
           </div>
         </div>
-        <p id="mode-note" style="color:#9AA3B8;margin:0"></p><h1 style="margin:0;font-size:clamp(42px,5vw,60px);line-height:0.98;font-weight:900;font-stretch:122%;letter-spacing:-0.01em">Raise your<br><span style="color:#2FD6B5">colours.</span></h1>
-        <div id="relay-bar" class="ult-drawer closed">
+
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex:none">
+          <h1 style="margin:0;font-size:clamp(28px,3.2vw,40px);line-height:0.96;font-weight:900;font-stretch:122%;letter-spacing:-0.01em">Raise your <span style="color:#2FD6B5">colours.</span></h1>
+          <p id="mode-note" style="color:#9AA3B8;margin:0;font-size:12px;text-align:right"></p>
+        </div>
+
+        <div id="relay-bar" class="ult-drawer closed" style="flex:none">
           <div>
-            <div class="mono" style="padding:12px 16px;border:1px solid #2FD6B5;background:#0C111F;font-size:11px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between">
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <div class="mono" style="padding:8px 12px;border:1px solid #2FD6B5;background:#0C111F;font-size:10.5px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                 <div class="relay-name-field"><label for="relay-name">YOUR NAME</label><input id="relay-name" value="${escapeHTML(UI.displayName)}" minlength="2" maxlength="48" autocomplete="nickname" placeholder="e.g. Rohit" /></div>
-                <span style="color:#2FD6B5;font-weight:600">RELAY ROOM</span>
-                <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:146px;height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:12px" />
-                <button data-act="new-relay-code" class="relay-new-code mono">NEW ROOM ↻</button>
-                <select id="relay-cadence" aria-label="Turn timer" class="mono" style="height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:11px">
-                  <option value="MANUAL">NO TIMER</option><option value="2M" ${UI.cadence === '2M' ? 'selected' : ''}>2 MIN / TURN</option>
-                  <option value="1H" ${UI.cadence === '1H' ? 'selected' : ''}>1 HR / TURN</option>
-                  <option value="24H" ${UI.cadence === '24H' ? 'selected' : ''}>24 HR / TURN</option>
+                <span style="color:#2FD6B5;font-weight:600">ROOM</span>
+                <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:136px;height:30px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:11px" />
+                <button data-act="new-relay-code" class="relay-new-code mono">NEW ↻</button>
+                <select id="relay-cadence" aria-label="Turn timer" class="mono" style="height:30px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:10.5px">
+                  <option value="MANUAL">NO TIMER</option><option value="2M" ${UI.cadence === '2M' ? 'selected' : ''}>2 MIN</option>
+                  <option value="1H" ${UI.cadence === '1H' ? 'selected' : ''}>1 HR</option>
+                  <option value="24H" ${UI.cadence === '24H' ? 'selected' : ''}>24 HR</option>
                 </select>
               </div>
-              <button data-act="copy-relay" style="padding:7px 12px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10px">COPY INVITE</button>
+              <button data-act="copy-relay" style="padding:5px 10px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10px">COPY INVITE</button>
             </div>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px">
+
+        <div class="lobby-grid">
           ${BLOCS_DEF.map((b, n) => `
-            <button data-pick-bloc="${n}" aria-pressed="false" class="bloc-tile" style="background:#0C111F;color:#F2EFE6;border:1px solid #27304A">
-              <span aria-hidden="true" style="height:64px;width:100%;background:${b.flag};flex-shrink:0"></span>
-              <span style="flex:1;display:flex;flex-direction:column;gap:5px;padding:12px 14px;width:100%">
-                <span class="mono" style="font-size:10px;font-weight:500;letter-spacing:0.1em;opacity:0.75">${b.home}</span>
-                <span style="font-size:17px;font-weight:800;line-height:1.15">${b.name}</span>
-                <span class="mono" style="margin-top:auto;font-size:11px;font-weight:600">${b.passive}</span>
+            <button data-pick-bloc="${n}" aria-pressed="false" class="bloc-tile lobby-tile tilt-3d" style="background:#0C111F;color:#F2EFE6;border:1px solid #27304A">
+              <span aria-hidden="true" style="height:34%;min-height:36px;max-height:54px;width:100%;background:${b.flag};flex-shrink:0"></span>
+              <span style="flex:1;display:flex;flex-direction:column;gap:3px;padding:8px 11px;width:100%;min-height:0">
+                <span class="mono" style="font-size:9.5px;font-weight:500;letter-spacing:0.1em;opacity:0.72">${b.home}</span>
+                <span style="font-size:14.5px;font-weight:800;line-height:1.12">${b.name}</span>
+                <span class="mono" style="margin-top:auto;font-size:10px;font-weight:600;opacity:0.9">${b.passive}</span>
               </span>
             </button>`).join('')}
         </div>
       </main>
 
-      <aside aria-label="Selected bloc" style="flex:1 1 400px;max-width:100%;background:#0C111F;border-left:1px solid #1E263A;display:flex;flex-direction:column">
-        <div id="sel-flag" aria-hidden="true" style="height:120px"></div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:14px;padding:22px 32px 24px">
-          <span id="sel-home" class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em"></span>
-          <h2 id="sel-name" style="margin:0;font-size:30px;font-weight:900;font-stretch:112%;line-height:1.05"></h2>
-          <div style="border-left:6px solid #FFB627;background:#151C30;padding:12px 16px;display:flex;flex-direction:column;gap:4px">
-            <span class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.16em;color:#FFB627">SIGNATURE PASSIVE</span>
-            <span id="sel-passive" style="font-size:20px;font-weight:900"></span>
-            <span id="sel-text" style="font-size:13px;line-height:1.4;color:#C3CADB"></span>
-          </div>
-          <div class="p1-mandate-box">
-            <div class="p1-mandate-head">
-              <span class="mono p1-mandate-kicker">NATIONAL MANDATE</span>
-              <span id="sel-mandate-title" class="p1-mandate-title"></span>
+      <aside aria-label="Selected bloc" class="lobby-aside">
+        <div class="lobby-globe-wrap">
+          <div id="lobby-globe-host" class="globe-stage"></div>
+          <div id="sel-flag" aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:6px;z-index:4"></div>
+          <div style="position:absolute;left:14px;bottom:8px;right:14px;z-index:4;pointer-events:none;display:flex;justify-content:space-between;align-items:flex-end;gap:8px">
+            <div>
+              <span id="sel-home" class="mono" style="font-size:9.5px;font-weight:600;color:#2FD6B5;letter-spacing:0.12em;display:block;text-shadow:0 1px 6px #000"></span>
+              <h2 id="sel-name" style="margin:2px 0 0;font-size:22px;font-weight:900;font-stretch:112%;line-height:1;text-shadow:0 2px 10px #000"></h2>
             </div>
-            <span id="sel-mandate-adv" class="p1-mandate-adv"></span>
-            <span id="sel-mandate-draw" class="p1-mandate-draw"></span>
+            <span class="mono" style="font-size:9px;color:#9AA3B8;background:rgba(7,10,18,0.75);padding:2px 6px;border:1px solid #27304A">3D GLOBE</span>
           </div>
-          <svg viewBox="0 0 320 250" role="img" aria-label="Starting capability radar" style="width:100%;max-width:270px;align-self:center">
-            <polygon points="160,35 238,80 238,170 160,215 82,170 82,80" fill="none" stroke="#2C3652"></polygon>
-            <polygon points="160,80 199,102.5 199,147.5 160,170 121,147.5 121,102.5" fill="none" stroke="#212A42"></polygon>
-            <path d="M160 125V35M160 125L238 80M160 125L238 170M160 125V215M160 125L82 170M160 125L82 80" stroke="#212A42"></path>
-            <polygon id="select-radar-poly" points="${radarPts(RADAR_CUR)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
-            <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="11" text-anchor="middle">
-              <text x="160" y="22">ECONOMY</text><text x="276" y="78">MILITARY</text><text x="268" y="186">INTEL</text>
-              <text x="160" y="238">INFLUENCE</text><text x="48" y="186">STABILITY</text><text x="48" y="78">REACH</text>
-            </g>
-          </svg>
-          <span class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em">OPPOSITION</span>
-          <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
-            ${levels.map(([v, c]) => `<button class="pill-btn mono" data-diff="${v}" data-color="${c}" style="height:44px;text-align:center;border:1px solid ${c};font-size:12px;font-weight:600">${v}</button>`).join('')}
-          </div>
-          <div style="display:flex;flex-direction:column;gap:6px">
-            <span class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em">CAMPAIGN LENGTH &amp; SCENARIO</span>
-            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
-              ${CAMPAIGN_PRESETS_DEF.map(p => `<button class="pill-btn mono" data-campaign-turns="${p.maxTurns}" style="height:38px;text-align:center;border:1px solid #35405C;font-size:11px;font-weight:600">${p.maxTurns} TURNS</button>`).join('')}
+        </div>
+
+        <div class="lobby-aside-body">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
+            <div class="seg-tabs mono" role="tablist" aria-label="Bloc inspector sections" style="width:100%">
+              <button data-lobby-tab="DOSSIER" role="tab" aria-selected="true" class="seg-tab" style="flex:1;text-align:center">BLOC DOSSIER</button>
+              <button data-lobby-tab="SETUP" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">MATCH SETUP</button>
             </div>
-            <select id="lobby-scenario" class="p1-select" aria-label="Scenario preset">
-              ${SCENARIOS_DEF.map(sc => `<option value="${sc.id}" ${UI.scenarioId === sc.id ? 'selected' : ''}>${sc.name}${sc.seed ? ` (Seed ${sc.seed})` : ''}</option>`).join('')}
-            </select>
-            <span id="lobby-scenario-note" style="font-size:11px;color:#9AA3B8;line-height:1.4"></span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:6px">
-            <div style="display:flex;align-items:center;gap:8px">
-              <label for="input-seed" class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em">SEED</label>
-              <input id="input-seed" type="text" value="${UI.seedInput}" class="mono" style="flex:1;min-width:0;height:44px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 12px;font-size:14px" />
-              <button data-act="rand-seed" title="Randomize seed" class="mono" style="height:44px;padding:0 12px;background:#151C30;border:1px solid #35405C;color:#2FD6B5;font-size:14px;font-weight:600">↻</button>
+
+          <div id="lobby-pane-DOSSIER" class="deck-pane-enter" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+            <div style="border-left:5px solid #FFB627;background:#151C30;padding:8px 12px;display:flex;flex-direction:column;gap:2px;flex:none">
+              <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FFB627">SIGNATURE PASSIVE</span>
+              <span id="sel-passive" style="font-size:15px;font-weight:900"></span>
+              <span id="sel-text" style="font-size:11.5px;line-height:1.35;color:#C3CADB"></span>
             </div>
-            <p style="margin:0;font-size:11.5px;line-height:1.45;color:#9AA3B8">
-              <strong style="color:#C3CADB;font-weight:600">What is a Seed?</strong> Locks your theater-weighted ${CRISIS_DECK.length}-crisis deck, Black Swans, and causal consequences. Share it to compare runs.
-            </p>
+            <div class="p1-mandate-box" style="padding:8px 11px;gap:3px;flex:none">
+              <div class="p1-mandate-head">
+                <span class="mono p1-mandate-kicker">NATIONAL MANDATE</span>
+                <span id="sel-mandate-title" class="p1-mandate-title" style="font-size:12px"></span>
+              </div>
+              <span id="sel-mandate-adv" class="p1-mandate-adv" style="font-size:11px"></span>
+              <span id="sel-mandate-draw" class="p1-mandate-draw" style="font-size:11px"></span>
+            </div>
+            <svg viewBox="0 0 320 250" role="img" aria-label="Starting capability radar" style="flex:1;min-height:0;width:100%;max-height:178px;align-self:center">
+              <polygon points="160,35 238,80 238,170 160,215 82,170 82,80" fill="none" stroke="#2C3652"></polygon>
+              <polygon points="160,80 199,102.5 199,147.5 160,170 121,147.5 121,102.5" fill="none" stroke="#212A42"></polygon>
+              <path d="M160 125V35M160 125L238 80M160 125L238 170M160 125V215M160 125L82 170M160 125L82 80" stroke="#212A42"></path>
+              <polygon id="select-radar-poly" points="${radarPts(RADAR_CUR)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
+              <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="11" text-anchor="middle">
+                <text x="160" y="22">ECONOMY</text><text x="276" y="78">MILITARY</text><text x="268" y="186">INTEL</text>
+                <text x="160" y="238">INFLUENCE</text><text x="48" y="186">STABILITY</text><text x="48" y="78">REACH</text>
+              </g>
+            </svg>
           </div>
-          <div style="margin-top:auto;display:flex;flex-direction:column;gap:4px">
-            <button data-act="go-cabinet" class="cta-btn" style="background:#2FD6B5;color:#070A12"><span>ASSEMBLE CABINET</span><span aria-hidden="true">→</span></button>
-            <div class="mono" style="display:flex;flex-wrap:wrap;gap:14px;font-size:11px;color:#9AA3B8">
-              ${UI.savedMeta ? `<button data-act="resume" style="min-height:40px;text-decoration:underline;color:#2FD6B5">Resume autosave · Turn ${UI.savedMeta.turn}</button>` : ''}
-              <button data-act="import" style="min-height:40px;text-decoration:underline">Import .json.gz</button>
-              <button data-act="load-data-json" style="min-height:40px;text-decoration:underline;color:#FFB627">Load data.json</button>
+
+          <div id="lobby-pane-SETUP" class="deck-pane-enter" style="flex:1;min-height:0;display:none;flex-direction:column;gap:10px;overflow:hidden">
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <span class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">OPPOSITION</span>
+              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
+                ${levels.map(([v, c]) => `<button class="pill-btn mono" data-diff="${v}" data-color="${c}" style="height:36px;text-align:center;border:1px solid ${c};font-size:11.5px;font-weight:600">${v}</button>`).join('')}
+              </div>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <span class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">CAMPAIGN LENGTH &amp; SCENARIO</span>
+              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
+                ${CAMPAIGN_PRESETS_DEF.map(p => `<button class="pill-btn mono" data-campaign-turns="${p.maxTurns}" style="height:34px;text-align:center;border:1px solid #35405C;font-size:10.5px;font-weight:600">${p.maxTurns} TURNS</button>`).join('')}
+              </div>
+              <select id="lobby-scenario" class="p1-select" aria-label="Scenario preset">
+                ${SCENARIOS_DEF.map(sc => `<option value="${sc.id}" ${UI.scenarioId === sc.id ? 'selected' : ''}>${sc.name}${sc.seed ? ` (Seed ${sc.seed})` : ''}</option>`).join('')}
+              </select>
+              <span id="lobby-scenario-note" style="font-size:11px;color:#9AA3B8;line-height:1.35"></span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:5px">
+              <div style="display:flex;align-items:center;gap:6px">
+                <label for="input-seed" class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">SEED</label>
+                <input id="input-seed" type="text" value="${UI.seedInput}" class="mono" style="flex:1;min-width:0;height:36px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 10px;font-size:13px" />
+                <button data-act="rand-seed" title="Randomize seed" class="mono" style="height:36px;padding:0 10px;background:#151C30;border:1px solid #35405C;color:#2FD6B5;font-size:13px;font-weight:600">↻</button>
+              </div>
+              <p style="margin:0;font-size:10.5px;line-height:1.35;color:#9AA3B8">Locks your deterministic ${CRISIS_DECK.length}-crisis deck, Black Swans &amp; causal echoes.</p>
+            </div>
+          </div>
+
+          <div style="margin-top:auto;display:flex;flex-direction:column;gap:4px;flex:none;padding-top:6px;border-top:1px solid #1E263A">
+            <button data-act="go-cabinet" class="cta-btn" style="height:48px;background:#2FD6B5;color:#070A12"><span>ASSEMBLE CABINET</span><span aria-hidden="true">→</span></button>
+            <div class="mono" style="display:flex;flex-wrap:wrap;gap:12px;font-size:10px;color:#9AA3B8;justify-content:space-between">
+              ${UI.savedMeta ? `<button data-act="resume" style="min-height:28px;text-decoration:underline;color:#2FD6B5">Resume T${UI.savedMeta.turn}</button>` : ''}
+              <button data-act="import" style="min-height:28px;text-decoration:underline">Import .json.gz</button>
+              <button data-act="load-data-json" style="min-height:28px;text-decoration:underline;color:#FFB627">Load data.json</button>
               <input id="file-data-json" type="file" accept=".json" style="display:none" />
               <input id="file-import-lobby" type="file" accept=".gz,.json" style="display:none" />
             </div>
@@ -456,11 +510,20 @@ function mountSelectShell() {
         </div>
       </aside>
     </div>`;
+
+  const globeHost = $('lobby-globe-host');
+  if (globeHost) {
+    lobbyGlobe = mountTacticalGlobe(globeHost, {
+      compact: true,
+      autoSpin: true,
+      selectedStrait: BLOCS_DEF[UI.lobbyIdx]?.homeId || 'malacca'
+    });
+  }
 }
 
 function patchSelectScreen() {
   const sel = BLOCS_DEF[UI.lobbyIdx];
-  if($('mode-note'))$('mode-note').textContent=UI.mode==='HOTSEAT'?`Select 2–4 nations (${UI.hotseatIds.length} selected). Each chair uses the cabinet you appoint. Autosaves after every completed turn.`:UI.mode==='RELAY'?'The first player hosts. Share your invite link, or enter a friend’s room code to join.':'One chair against eleven AI rivals.';
+  if($('mode-note'))$('mode-note').textContent=UI.mode==='HOTSEAT'?`Select 2–4 nations (${UI.hotseatIds.length} selected).`:UI.mode==='RELAY'?'Host or join a live synchronized relay room.':'One chair against eleven AI rivals.';
   document.querySelectorAll('[data-pick-bloc]').forEach(el => {
     const on = UI.mode==='HOTSEAT'? UI.hotseatIds.includes(BLOCS_DEF[Number(el.dataset.pickBloc)].id) : Number(el.dataset.pickBloc) === UI.lobbyIdx;
     el.setAttribute('aria-pressed', String(on));
@@ -468,6 +531,11 @@ function patchSelectScreen() {
     el.style.color = on ? '#070A12' : BONE;
     el.style.borderColor = on ? BONE : '#27304A';
   });
+  document.querySelectorAll('[data-lobby-tab]').forEach(el => {
+    el.setAttribute('aria-selected', String(el.dataset.lobbyTab === UI.lobbyInspectorTab));
+  });
+  if ($('lobby-pane-DOSSIER')) $('lobby-pane-DOSSIER').style.display = UI.lobbyInspectorTab === 'DOSSIER' ? 'flex' : 'none';
+  if ($('lobby-pane-SETUP')) $('lobby-pane-SETUP').style.display = UI.lobbyInspectorTab === 'SETUP' ? 'flex' : 'none';
   document.querySelectorAll('[data-diff]').forEach(el => {
     const on = el.dataset.diff === UI.difficulty, c = el.dataset.color;
     el.setAttribute('aria-pressed', String(on));
@@ -492,7 +560,7 @@ function patchSelectScreen() {
   });
   $('relay-bar')?.classList.toggle('closed', UI.mode !== 'RELAY');
   $('sel-flag').style.background = sel.flag;
-  $('sel-home').textContent = `HOME WATERS · ${sel.home} · THEATER DECK`;
+  $('sel-home').textContent = `HOME WATERS · ${sel.home}`;
   $('sel-name').textContent = sel.name;
   $('sel-passive').textContent = sel.passive;
   $('sel-text').textContent = sel.text;
@@ -502,6 +570,7 @@ function patchSelectScreen() {
     $('sel-mandate-draw').textContent = '− ' + sel.mandate.drawback;
   }
   morphLobbyRadar(sel.radar);
+  lobbyGlobe?.focusStrait(sel.homeId);
 }
 
 // =========================================================================
@@ -510,61 +579,58 @@ function patchSelectScreen() {
 function mountCabinetShell() {
   const bloc = BLOCS_DEF[UI.lobbyIdx];
   $('app').innerHTML = `
-    <div style="min-height:100vh;display:flex;flex-wrap:wrap;border-top:4px solid #FFB627">
-      <main style="flex:999 1 640px;min-width:0;padding:30px 38px 32px;display:flex;flex-direction:column;gap:22px">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+    <div class="deck-screen cabinet-shell" style="border-top:4px solid #FFB627">
+      <main style="min-width:0;min-height:0;padding:18px 26px 18px;display:flex;flex-direction:column;gap:14px;overflow:hidden">
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;flex:none">
           <div style="display:flex;align-items:center;gap:12px">
             <button data-act="back-bloc" class="mono pill-btn" style="padding:6px 12px;border:1px solid #35405C;font-size:11px;color:#C3CADB">← BLOC</button>
             <span style="width:22px;height:15px;background:${bloc.flag};display:inline-block"></span>
             <span style="font-weight:900;font-size:15px;letter-spacing:0.04em">${bloc.name}</span>
           </div>
-          <div style="display:flex;align-items:center;gap:12px">
+          <div style="display:flex;align-items:center;gap:10px">
             <span class="mono" style="font-size:11px;color:#9AA3B8">STEP 02 / ${UI.mode==='RELAY'?'03':'02'} · CABINET</span>
+            <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
             <button data-act="rand-cabinet" class="mono pill-btn" style="padding:6px 12px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10.5px;font-weight:600">↻ RANDOMIZE</button>
           </div>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">
-          <h1 style="margin:0;font-size:clamp(36px,4.2vw,52px);line-height:0.98;font-weight:900;font-stretch:120%;letter-spacing:-0.01em">Appoint your<br><span style="color:#FFB627">cabinet.</span></h1>
-          <span class="mono" style="font-size:11px;color:#9AA3B8;max-width:340px;line-height:1.45">Each Minister acts autonomously every turn, adds a Red Phone directive, and carries a compromise risk.</span>
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;flex:none">
+          <h1 style="margin:0;font-size:clamp(28px,3vw,38px);line-height:0.98;font-weight:900;font-stretch:120%;letter-spacing:-0.01em">Appoint your <span style="color:#FFB627">cabinet.</span></h1>
+          <span class="mono" style="font-size:10.5px;color:#9AA3B8;max-width:340px;line-height:1.4">Each Minister acts autonomously every turn, adds a Red Phone directive, and carries a compromise risk.</span>
         </div>
 
-        <!-- 4 MINISTRY TABS (CLEAN 4-COLUMN HORIZONTAL SWITCHER) -->
-        <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px">
+        <div role="tablist" aria-label="Cabinet ministries" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:none">
           ${MINISTRIES_DEF.map((m, idx) => `
-            <button data-min-tab="${m.id}" class="pill-btn" style="padding:12px 14px;background:#0C111F;border:1px solid #27304A;border-top:4px solid ${m.color};display:flex;flex-direction:column;gap:4px">
-              <span class="mono" style="font-size:9.5px;color:${m.color};font-weight:600;letter-spacing:0.1em">0${idx + 1} · ${m.skill}</span>
-              <span style="font-size:13.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span>
-              <span id="mtab-pick-${m.id}" class="mono" style="font-size:10.5px;color:#C3CADB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+            <button data-min-tab="${m.id}" class="pill-btn" style="padding:9px 12px;background:#0C111F;border:1px solid #27304A;border-top:4px solid ${m.color};display:flex;flex-direction:column;gap:3px">
+              <span class="mono" style="font-size:9px;color:${m.color};font-weight:600;letter-spacing:0.1em">0${idx + 1} · ${m.skill}</span>
+              <span style="font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span>
+              <span id="mtab-pick-${m.id}" class="mono" style="font-size:10px;color:#C3CADB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
             </button>`).join('')}
         </div>
 
-        <!-- Candidates for the active ministry -->
-        <div style="display:flex;flex-direction:column;gap:10px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <span id="cab-active-label" class="mono" style="font-size:11px;font-weight:600;letter-spacing:0.14em;color:#9AA3B8"></span>
-            <span id="cab-candidate-count" class="mono" style="font-size:10.5px;color:#9AA3B8"></span>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
+            <span id="cab-active-label" class="mono" style="font-size:10.5px;font-weight:600;letter-spacing:0.14em;color:#9AA3B8"></span>
+            <span id="cab-candidate-count" class="mono" style="font-size:10px;color:#9AA3B8"></span>
           </div>
           ${MINISTRIES_DEF.map(m => `
-            <div id="min-pane-${m.id}" style="display:none;flex-direction:column;gap:10px">
+            <div id="min-pane-${m.id}" class="deck-pane-enter" style="display:none;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:stretch">
               ${m.chars.map(c => {
                 const initials = c.name.split(' ').filter(w => !w.endsWith('.')).slice(0, 2).map(w => w[0]).join('');
                 return `
-                  <button data-min-id="${m.id}" data-char-id="${c.id}" aria-pressed="false" class="min-card" style="flex-direction:row;align-items:center;gap:16px;padding:14px 18px">
-                    <span class="mono" style="width:46px;height:46px;flex:none;display:flex;align-items:center;justify-content:center;background:#151C30;border:2px solid ${m.color};color:${m.color};font-size:15px;font-weight:700">${initials}</span>
-                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px">
-                      <div style="display:flex;align-items:baseline;gap:10px;flex-wrap:wrap">
-                        <span style="font-size:16px;font-weight:800">${c.name}</span>
-                        <span class="mono" style="font-size:10px;color:#9AA3B8;letter-spacing:0.08em">${c.tag.toUpperCase()}</span>
+                  <button data-min-id="${m.id}" data-char-id="${c.id}" aria-pressed="false" class="min-card tilt-3d" style="flex-direction:row;align-items:center;gap:12px;padding:10px 13px;min-height:0">
+                    <span class="mono" style="width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;background:#151C30;border:2px solid ${m.color};color:${m.color};font-size:13px;font-weight:700">${initials}</span>
+                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
+                      <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">
+                        <span style="font-size:14.5px;font-weight:800">${c.name}</span>
+                        <span class="mono" style="font-size:9px;color:#9AA3B8">${c.tag.toUpperCase()}</span>
                       </div>
-                      <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:12px;line-height:1.35">
-                        <span style="color:#F2EFE6"><b style="color:#2FD6B5">+</b> ${c.perk}</span>
-                      </div>
-                      <span style="font-size:11.5px;color:#FF8A70"><b>−</b> ${c.flaw}</span>
+                      <span style="color:#F2EFE6;font-size:11px;line-height:1.3"><b style="color:#2FD6B5">+</b> ${c.perk}</span>
+                      <span style="font-size:10.5px;color:#FF8A70;line-height:1.25"><b>−</b> ${c.flaw}</span>
                     </div>
-                    <div class="mono" style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:4px">
-                      <span style="padding:3px 7px;background:#070A12;border:1px solid ${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};color:${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};font-size:10px;font-weight:600">${c.risk}% RISK</span>
-                      <span style="font-size:9.5px;color:#FFB627">☎ DIRECTIVE</span>
+                    <div class="mono" style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px">
+                      <span style="padding:2px 6px;background:#070A12;border:1px solid ${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};color:${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};font-size:9.5px;font-weight:600">${c.risk}%</span>
+                      <span style="font-size:8.5px;color:#FFB627">☎ RP</span>
                     </div>
                   </button>`;
               }).join('')}
@@ -572,53 +638,50 @@ function mountCabinetShell() {
         </div>
       </main>
 
-      <!-- RIGHT DOSSIER RAIL (MATCHES SCREEN 01 EXACTLY!) -->
-      <aside aria-label="Cabinet Dossier" style="flex:1 1 390px;max-width:100%;background:#0C111F;border-left:1px solid #1E263A;display:flex;flex-direction:column">
-        <div id="cab-spot-bar" style="height:10px;background:#2FD6B5;transition:background-color 180ms ease"></div>
-        <div style="flex:1;display:flex;flex-direction:column;gap:16px;padding:24px 28px">
-          <div style="display:flex;flex-direction:column;gap:4px">
-            <span id="cab-spot-min" class="mono" style="font-size:10.5px;letter-spacing:0.14em;color:#9AA3B8"></span>
-            <h2 id="cab-spot-name" style="margin:0;font-size:28px;font-weight:900;font-stretch:112%;line-height:1.05"></h2>
-            <span id="cab-spot-tag" class="mono" style="font-size:11px;color:#2FD6B5"></span>
+      <aside aria-label="Cabinet Dossier" style="background:#0C111F;border-left:1px solid #1E263A;display:flex;flex-direction:column;min-height:0;overflow:hidden">
+        <div id="cab-spot-bar" style="height:8px;flex:none;background:#2FD6B5;transition:background-color 180ms ease"></div>
+        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:16px 20px;overflow:hidden">
+          <div style="display:flex;flex-direction:column;gap:2px;flex:none">
+            <span id="cab-spot-min" class="mono" style="font-size:10px;letter-spacing:0.14em;color:#9AA3B8"></span>
+            <h2 id="cab-spot-name" style="margin:0;font-size:23px;font-weight:900;font-stretch:112%;line-height:1.05"></h2>
+            <span id="cab-spot-tag" class="mono" style="font-size:10.5px;color:#2FD6B5"></span>
           </div>
 
-          <div style="border-left:6px solid #2FD6B5;background:#151C30;padding:12px 14px;display:flex;flex-direction:column;gap:4px">
-            <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">MINISTRY PERK</span>
-            <span id="cab-spot-perk" style="font-size:13px;line-height:1.45;color:#F2EFE6"></span>
+          <div style="border-left:5px solid #2FD6B5;background:#151C30;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
+            <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">MINISTRY PERK</span>
+            <span id="cab-spot-perk" style="font-size:12px;line-height:1.38;color:#F2EFE6"></span>
           </div>
 
-          <div style="border-left:6px solid #FF5436;background:#1A141E;padding:12px 14px;display:flex;flex-direction:column;gap:4px">
-            <div class="mono" style="display:flex;justify-content:space-between;font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#FF5436">
+          <div style="border-left:5px solid #FF5436;background:#1A141E;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
+            <div class="mono" style="display:flex;justify-content:space-between;font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FF5436">
               <span>VULNERABILITY &amp; FLAW</span><span id="cab-spot-risk"></span>
             </div>
-            <span id="cab-spot-flaw" style="font-size:12.5px;line-height:1.45;color:#FFD6CE"></span>
+            <span id="cab-spot-flaw" style="font-size:11.5px;line-height:1.38;color:#FFD6CE"></span>
           </div>
 
-          <div style="border-left:6px solid #FFB627;background:#1A1914;padding:12px 14px;display:flex;flex-direction:column;gap:4px">
-            <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#FFB627">☎ RED PHONE DIRECTIVE (1x / 3 TURNS)</span>
-            <span id="cab-spot-rp" class="mono" style="font-size:12px;color:#F2EFE6"></span>
+          <div style="border-left:5px solid #FFB627;background:#1A1914;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
+            <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FFB627">☎ RED PHONE DIRECTIVE (1x / 3 TURNS)</span>
+            <span id="cab-spot-rp" class="mono" style="font-size:11px;color:#F2EFE6"></span>
           </div>
 
-          <!-- YOUR 4-SEAT ROSTER SUMMARY -->
-          <div style="border-top:1px solid #1E263A;padding-top:14px;display:flex;flex-direction:column;gap:8px">
-            <div class="mono" style="display:flex;justify-content:space-between;font-size:10.5px;color:#9AA3B8;letter-spacing:0.12em">
+          <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:6px;flex:none">
+            <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#9AA3B8;letter-spacing:0.12em">
               <span>YOUR 4-SEAT CABINET</span>
               <span>AVG RISK <b id="cab-avg-risk">15%</b></span>
             </div>
-            <div style="display:flex;flex-direction:column;gap:5px">
+            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
               ${MINISTRIES_DEF.map(m => `
-                <button data-min-tab="${m.id}" class="pill-btn" style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;background:#070A12;border:1px solid #1E263A;border-left:4px solid ${m.color}">
-                  <span class="mono" style="font-size:10px;color:${m.color};font-weight:600;width:74px">${m.id.toUpperCase()}</span>
-                  <span id="roster-nm-${m.id}" style="flex:1;font-size:12.5px;font-weight:700"></span>
-                  <span id="roster-rk-${m.id}" class="mono" style="font-size:10px;color:#9AA3B8"></span>
+                <button data-min-tab="${m.id}" class="pill-btn" style="display:flex;flex-direction:column;gap:1px;padding:6px 8px;background:#070A12;border:1px solid #1E263A;border-left:4px solid ${m.color}">
+                  <span class="mono" style="font-size:9px;color:${m.color};font-weight:600">${m.id.toUpperCase()} · <span id="roster-rk-${m.id}" style="color:#9AA3B8"></span></span>
+                  <span id="roster-nm-${m.id}" style="font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
                 </button>`).join('')}
             </div>
-            <div id="cab-synergy-note" class="mono" style="font-size:10.5px;color:#2FD6B5;min-height:16px"></div>
+            <div id="cab-synergy-note" class="mono" style="font-size:10px;color:#2FD6B5;min-height:14px"></div>
           </div>
 
-          <div style="margin-top:auto;display:flex;flex-direction:column;gap:6px">
-            <button data-act="launch" class="cta-btn" style="background:#2FD6B5;color:#070A12"><span>TAKE THE CHAIR</span><span aria-hidden="true">→</span></button>
-            <span class="mono" style="font-size:10px;color:#9AA3B8;text-align:center">OPENING THEATER: ${bloc.home} · SEED ${UI.seedInput}</span>
+          <div style="margin-top:auto;display:flex;flex-direction:column;gap:5px;flex:none">
+            <button data-act="launch" class="cta-btn" style="height:48px;background:#2FD6B5;color:#070A12"><span>TAKE THE CHAIR</span><span aria-hidden="true">→</span></button>
+            <span class="mono" style="font-size:9.5px;color:#9AA3B8;text-align:center">OPENING THEATER: ${bloc.home} · SEED ${UI.seedInput}</span>
           </div>
         </div>
       </aside>
@@ -634,7 +697,7 @@ function patchCabinetScreen() {
   // Show only the active ministry's candidates
   MINISTRIES_DEF.forEach(m => {
     const pane = $('min-pane-' + m.id);
-    if (pane) pane.style.display = m.id === activeTab ? 'flex' : 'none';
+    if (pane) pane.style.display = m.id === activeTab ? 'grid' : 'none';
     const picked = MINISTER_MAP[UI.cabinetDraft[m.id]];
     if ($('mtab-pick-' + m.id) && picked) $('mtab-pick-' + m.id).textContent = picked.name;
     if ($('roster-nm-' + m.id) && picked) $('roster-nm-' + m.id).textContent = picked.name;
@@ -694,78 +757,80 @@ function mountCableShell() {
   const activeNodes = s.decisionGraph.filter(n => !n.fired).slice(-3);
 
   $('app').innerHTML = `
-    <div style="min-height:100vh;display:flex;flex-direction:column;border-top:4px solid ${def.color}">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;min-height:60px;padding:0 20px;border-bottom:1px solid #1E263A">
+    <div class="deck-screen" style="border-top:4px solid ${def.color}">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #1E263A">
         <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:15px;letter-spacing:0.12em">CHOKEPOINT</button>
         <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns} · MORNING CABLE</span></span>
         <div style="display:flex;align-items:center;gap:10px">
-          <button id="btn-mute" data-act="mute" class="mono pill-btn" style="font-size:11px;color:#9AA3B8;padding:6px 10px;border:1px solid #27304A">${Sound.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
-          <span class="mono" style="font-size:12px;font-weight:600;background:${def.color};color:#070A12;padding:6px 10px">${def.label}</span>
+          <button data-act="open-tutorial" class="mono pill-btn" style="font-size:10px;color:#2FD6B5;padding:5px 9px;border:1px solid #27304A">? TUTORIAL</button>
+          <button id="btn-mute" data-act="mute" class="mono pill-btn" style="font-size:10.5px;color:#9AA3B8;padding:5px 9px;border:1px solid #27304A">${Sound.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
+          <span class="mono" style="font-size:11px;font-weight:600;background:${def.color};color:#070A12;padding:5px 9px">${def.label}</span>
         </div>
       </header>
+      ${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}
 
-      <main style="flex:1;display:flex;flex-wrap:wrap;align-items:stretch">
-        <section aria-label="Intelligence dossier" style="flex:1 1 720px;min-width:0;padding:40px 36px 32px;display:flex;flex-direction:column">
-          <div class="mono" style="align-self:flex-start;margin-left:28px;background:#D9BE7E;color:#2A2010;padding:8px 28px;font-size:11px;font-weight:600;letter-spacing:0.14em;border-radius:8px 8px 0 0">FILE ${String(s.turn).padStart(2,'0')} · ${st.name}</div>
-          <article style="flex:1;position:relative;background:#D9BE7E;padding:18px;display:flex">
-            <div style="flex:1;background:#F5ECD6;color:#1C170D;padding:34px 36px;box-shadow:0 8px 24px rgba(0,0,0,0.35);transform:rotate(-0.6deg);display:flex;flex-direction:column;gap:20px">
-              <div class="mono" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:11px;font-weight:500;letter-spacing:0.12em;border-bottom:2px solid #1C170D;padding-bottom:10px">
+      <main class="cable-shell">
+        <section aria-label="Intelligence dossier" style="min-width:0;min-height:0;padding:18px 22px 18px 26px;display:flex;flex-direction:column;overflow:hidden">
+          <div class="mono" style="align-self:flex-start;margin-left:20px;background:#D9BE7E;color:#2A2010;padding:6px 22px;font-size:10.5px;font-weight:600;letter-spacing:0.14em;border-radius:6px 6px 0 0;flex:none">FILE ${String(s.turn).padStart(2,'0')} · ${st.name}</div>
+          <article style="flex:1;min-height:0;position:relative;background:#D9BE7E;padding:14px;display:flex;overflow:hidden">
+            <div style="flex:1;min-height:0;background:#F5ECD6;color:#1C170D;padding:22px 26px;box-shadow:0 8px 24px rgba(0,0,0,0.35);transform:rotate(-0.4deg);display:flex;flex-direction:column;gap:14px;overflow:hidden">
+              <div class="mono" style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:10.5px;font-weight:500;letter-spacing:0.12em;border-bottom:2px solid #1C170D;padding-bottom:8px;flex:none">
                 <span>FLASH</span><span>FROM: ${crisis.station}</span><span>${crisis.time}</span>
               </div>
-              <h1 style="margin:0;font-size:clamp(32px,3.8vw,44px);line-height:1.02;font-weight:900;font-stretch:112%">${crisis.title}</h1>
-              <div style="display:flex;flex-wrap:wrap;gap:28px">
-                <div class="mono" style="flex:1 1 260px;display:flex;flex-direction:column;gap:14px;font-size:14px;line-height:1.7">
+              <h1 style="margin:0;font-size:clamp(24px,2.8vw,34px);line-height:1.04;font-weight:900;font-stretch:112%;flex:none">${crisis.title}</h1>
+              <div style="display:flex;gap:20px;flex:1;min-height:0;align-items:flex-start">
+                <div class="mono" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;font-size:12.5px;line-height:1.58">
                   <p style="margin:0">${crisis.p1}</p>
                   <p style="margin:0">${crisis.p2Pre}<span style="background:#1C170D;color:#F5ECD6;padding:0 4px">${suspect.name}</span>${crisis.p2Post} Confidence: <strong style="color:#A3200F">${crisis.conf}</strong>.</p>
                   <p style="margin:0">${crisis.p3}</p>
                 </div>
-                <figure style="flex:0 1 270px;margin:0;background:#fff;padding:10px 10px 12px;transform:rotate(2.4deg);box-shadow:0 6px 16px rgba(28,23,13,0.3);display:flex;flex-direction:column;gap:8px;align-self:flex-start">
-                  <div style="position:relative;height:220px;width:250px;max-width:100%;overflow:hidden;background:#0C111F">
+                <figure style="flex:0 0 226px;margin:0;background:#fff;padding:8px 8px 10px;transform:rotate(2deg);box-shadow:0 6px 16px rgba(28,23,13,0.3);display:flex;flex-direction:column;gap:6px">
+                  <div style="position:relative;height:180px;width:210px;max-width:100%;overflow:hidden;background:#0C111F">
                     <img src="${MAP_SVG_URI}" alt="Chart of ${st.title}" style="position:absolute;width:1200px;height:578px;max-width:none;left:${st.cropLeft}px;top:${st.cropTop}px" />
-                    <span aria-hidden="true" class="strait-ping" style="position:absolute;left:80px;top:66px;width:90px;height:90px;border:3px solid #FF5436;border-radius:50%"></span>
-                    <span aria-hidden="true" style="position:absolute;left:118px;top:104px;width:14px;height:14px;background:#FF5436;transform:rotate(45deg)"></span>
+                    <span aria-hidden="true" class="strait-ping" style="position:absolute;left:64px;top:52px;width:80px;height:80px;border:3px solid #FF5436;border-radius:50%"></span>
+                    <span aria-hidden="true" style="position:absolute;left:98px;top:86px;width:12px;height:12px;background:#FF5436;transform:rotate(45deg)"></span>
                   </div>
-                  <figcaption class="mono" style="font-size:10px;color:#1C170D">PLATE A · STRIKE POSITION (${st.name})</figcaption>
+                  <figcaption class="mono" style="font-size:9.5px;color:#1C170D">PLATE A · ${st.name}</figcaption>
                 </figure>
               </div>
               ${activeNodes.length > 0 ? `
-                <div class="mono" style="padding:10px 12px;background:rgba(28,23,13,0.08);border-left:4px solid #A3200F;font-size:11px">
-                  <strong>LIVE CAUSAL THREADS IN PLAY:</strong> ${activeNodes.map(n => n.label).join(' · ')}
+                <div class="mono" style="padding:7px 10px;background:rgba(28,23,13,0.08);border-left:4px solid #A3200F;font-size:10.5px;flex:none">
+                  <strong>LIVE CAUSAL THREADS:</strong> ${activeNodes.map(n => n.label).join(' · ')}
                 </div>` : ''}
-              <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap">
-                <span class="mono" style="font-size:11px">${me.passive.toUpperCase()} · DECISIONS FEED THE DEPENDENCY GRAPH</span>
-                <span class="stamp-anim" style="border:4px double #A3200F;color:#A3200F;padding:6px 16px;font-weight:900;font-stretch:122%;font-size:24px;letter-spacing:0.12em;transform:rotate(-8deg)">EYES ONLY</span>
+              <div style="margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex:none">
+                <span class="mono" style="font-size:10px">${me.passive.toUpperCase()} · DECISIONS FEED THE DEPENDENCY GRAPH</span>
+                <span class="stamp-anim" style="border:3px double #A3200F;color:#A3200F;padding:4px 12px;font-weight:900;font-stretch:122%;font-size:18px;letter-spacing:0.12em;transform:rotate(-8deg)">EYES ONLY</span>
               </div>
             </div>
           </article>
         </section>
 
-        <section aria-label="Your response" style="flex:1 1 480px;padding:40px 36px 32px 12px;display:flex;flex-direction:column;gap:12px">
-          <h2 style="margin:0 0 4px 24px;font-size:13px;letter-spacing:0.14em">HOW DO YOU ANSWER?</h2>
-          <div style="display:flex;flex-direction:column;gap:12px;padding-left:24px">
+        <section aria-label="Your response" style="min-height:0;padding:18px 24px 18px 8px;display:flex;flex-direction:column;gap:10px;overflow:hidden">
+          <h2 style="margin:0;font-size:12px;letter-spacing:0.14em;flex:none">HOW DO YOU ANSWER?</h2>
+          <div style="display:flex;flex-direction:column;gap:8px;flex:none">
             ${crisis.options.map(o => `
-              <button data-cable-opt="${o.key}" data-color="${o.c}" aria-pressed="false" class="cable-opt" style="border:2px solid ${o.c}">
-                <span data-opt-key class="mono" style="font-size:30px;font-weight:600;line-height:1">${o.key}</span>
-                <span style="flex:1;display:flex;flex-direction:column;gap:6px">
-                  <span style="font-size:19px;font-weight:800">${o.title}</span>
-                  <span style="font-size:13px;line-height:1.4">${o.text}</span>
-                  <span class="mono" style="font-size:11px;font-weight:600">${o.cost}</span>
+              <button data-cable-opt="${o.key}" data-color="${o.c}" aria-pressed="false" class="cable-opt tilt-3d" style="border:2px solid ${o.c};padding:11px 14px">
+                <span data-opt-key class="mono" style="font-size:24px;font-weight:600;line-height:1">${o.key}</span>
+                <span style="flex:1;display:flex;flex-direction:column;gap:3px">
+                  <span style="font-size:15.5px;font-weight:800">${o.title}</span>
+                  <span style="font-size:12px;line-height:1.35">${o.text}</span>
+                  <span class="mono" style="font-size:10px;font-weight:600">${o.cost}</span>
                 </span>
               </button>`).join('')}
           </div>
-          <div style="padding-left:24px;display:flex;flex-direction:column;gap:10px;margin-top:8px">
-            <span class="mono" style="font-size:11px;color:#9AA3B8;letter-spacing:0.14em">EXPECTED IMPACT (+ FUTURE RIPPLE WEIGHT)</span>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:8px">
+          <div style="display:flex;flex-direction:column;gap:6px;flex:none">
+            <span class="mono" style="font-size:10px;color:#9AA3B8;letter-spacing:0.14em">EXPECTED IMPACT</span>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
               ${['TREASURY','INFLUENCE','CREDIBILITY','STABILITY'].map((nm, i) => `
-                <div id="cs-card-${i}" class="mono" style="background:#121829;border-bottom:4px solid #6C7691;padding:10px;display:flex;flex-direction:column;gap:4px;transition:border-color 160ms ease">
-                  <span style="font-size:10px;color:#C3CADB">${nm}</span>
-                  <span id="cs-val-${i}" style="font-size:24px;font-weight:500"></span>
-                  <span id="cs-del-${i}" style="font-size:11px"></span>
+                <div id="cs-card-${i}" class="mono" style="background:#121829;border-bottom:3px solid #6C7691;padding:7px 8px;display:flex;flex-direction:column;gap:2px;transition:border-color 160ms ease">
+                  <span style="font-size:9px;color:#C3CADB">${nm}</span>
+                  <span id="cs-val-${i}" style="font-size:19px;font-weight:500"></span>
+                  <span id="cs-del-${i}" style="font-size:10px"></span>
                 </div>`).join('')}
             </div>
-            <span id="cable-branch-txt" style="font-size:12px;color:#C3CADB;line-height:1.5"></span>
+            <span id="cable-branch-txt" style="font-size:11px;color:#C3CADB;line-height:1.38"></span>
           </div>
-          <button data-act="send-cable" class="cta-btn" style="margin:auto 0 0 24px;width:auto;background:#FFB627;color:#070A12">
+          <button data-act="send-cable" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="margin-top:auto;height:48px;background:#FFB627;color:#070A12;flex:none">
             <span>SEND AND GO TO THE TABLE</span><span aria-hidden="true">→</span>
           </button>
         </section>
@@ -812,133 +877,75 @@ function mountTableShell() {
   const ranked = Object.values(s.blocs).sort((a, b) => b.power - a.power);
 
   $('app').innerHTML = `
-    <div style="position:relative;min-height:100vh;display:flex;flex-direction:column">
+    <div class="deck-screen" style="position:relative">
       <div id="table-defcon-glow" class="defcon-glow" aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;z-index:5;border-top:4px solid #FFB627"></div>
 
-      <header style="display:flex;flex-wrap:wrap;align-items:stretch;border-bottom:1px solid #1E263A;min-height:64px">
-        <div style="width:232px;padding:0 18px;display:flex;align-items:center;gap:10px;border-right:1px solid #1E263A">
-          <span aria-hidden="true" style="width:22px;height:22px;background:conic-gradient(#FF5436 25%,#FFB627 0 50%,#2FD6B5 0 75%,#5B8CFF 0);transform:rotate(45deg)"></span>
-          <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:15px;letter-spacing:0.12em">CHOKEPOINT</button>
+      <header style="display:flex;align-items:stretch;border-bottom:1px solid #1E263A;height:52px;flex:none">
+        <div style="width:222px;padding:0 14px;display:flex;align-items:center;gap:10px;border-right:1px solid #1E263A;flex:none">
+          <span aria-hidden="true" style="width:18px;height:18px;background:conic-gradient(#FF5436 25%,#FFB627 0 50%,#2FD6B5 0 75%,#5B8CFF 0);transform:rotate(45deg)"></span>
+          <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:14px;letter-spacing:0.12em">CHOKEPOINT</button>
         </div>
-        <div style="flex:1 1 340px;display:flex;align-items:center;gap:16px;padding:0 20px">
-          <span class="mono" style="font-size:12px;font-weight:600;white-space:nowrap">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns}</span></span>
-          <div role="img" aria-label="Turn timeline" style="display:flex;gap:2px;align-items:flex-end;flex:1 1 0;max-width:300px">
+        <div style="flex:1 1 0;min-width:0;display:flex;align-items:center;gap:12px;padding:0 14px">
+          <span class="mono" style="font-size:11.5px;font-weight:600;white-space:nowrap">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns}</span></span>
+          <div role="img" aria-label="Turn timeline" style="display:flex;gap:2px;align-items:flex-end;flex:1 1 0;max-width:260px">
             ${Array.from({ length: s.maxTurns || 15 }, (_, i) => {
               const n = i + 1, sum = summitTurns.includes(n);
-              return `<span style="flex:1 1 0;height:${sum ? '18px' : '10px'};background:${n === s.turn ? BONE : sum ? VIOLET : n < s.turn ? '#6C7691' : '#27304A'}"></span>`;
+              return `<span style="flex:1 1 0;height:${sum ? '15px' : '8px'};background:${n === s.turn ? BONE : sum ? VIOLET : n < s.turn ? '#6C7691' : '#27304A'}"></span>`;
             }).join('')}
           </div>
-          <span class="mono" style="font-size:11px;color:#B58CFF;white-space:nowrap">${nextSummitIn > 0 ? 'SUMMIT IN ' + nextSummitIn : 'FINAL STRETCH'}</span>
+          <span class="mono" style="font-size:10px;color:#B58CFF;white-space:nowrap">${nextSummitIn > 0 ? 'SUMMIT IN ' + nextSummitIn : 'FINAL STRETCH'}</span>
         </div>
-        <nav aria-label="Turn phase" style="display:flex;align-items:center;gap:4px;padding:0 12px;font-size:12px;font-weight:700;letter-spacing:0.08em">
-          <span style="padding:12px 10px;color:#9AA3B8">CABLE</span>
-          <span aria-current="step" style="padding:12px 14px;background:#F2EFE6;color:#070A12">TABLE</span>
-          <span style="padding:12px 10px;color:#9AA3B8">RESOLVE</span>
-          <button data-act="open-tour" class="mono pill-btn" style="padding:8px 10px;margin-left:6px;border:1px solid #27304A;font-size:10px;color:#9AA3B8">? HELP</button>
-          <button data-act="export" class="mono pill-btn" style="padding:8px 10px;border:1px solid #27304A;font-size:10px;color:#9AA3B8">EXPORT</button>
+        <nav aria-label="Turn phase" style="display:flex;align-items:center;gap:4px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.08em;flex:none">
+          <span style="padding:8px 8px;color:#9AA3B8">CABLE</span>
+          <span aria-current="step" style="padding:8px 11px;background:#F2EFE6;color:#070A12">TABLE</span>
+          <span style="padding:8px 8px;color:#9AA3B8">RESOLVE</span>
+          <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 9px;margin-left:4px;border:1px solid #2FD6B5;font-size:9.5px;color:#2FD6B5;font-weight:700">? TUTORIAL</button>
+          <button data-act="export" class="mono pill-btn" style="padding:6px 8px;border:1px solid #27304A;font-size:9.5px;color:#9AA3B8">EXPORT</button>
         </nav>
-        <div style="width:352px;padding:0 20px;display:flex;align-items:center;justify-content:space-between">
-          <span class="mono" style="display:flex;flex-direction:column;gap:3px;font-size:11px;font-weight:600;letter-spacing:0.14em"><span>DEFCON</span><span id="table-defcon-mood">ALERT</span></span>
-          <div role="group" aria-label="DEFCON lighting" class="mono" style="display:flex;gap:4px;font-size:15px;font-weight:600">
-            ${[4,3,2,1].map(n => `<button class="pill-btn" data-defcon="${n}" style="width:44px;height:44px;text-align:center;border:2px solid ${DEFCON_META[n].color}">${n}</button>`).join('')}
+        <div style="width:338px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;flex:none;border-left:1px solid #1E263A">
+          <span class="mono" style="display:flex;flex-direction:column;gap:1px;font-size:10px;font-weight:600;letter-spacing:0.14em"><span>DEFCON</span><span id="table-defcon-mood">ALERT</span></span>
+          <div role="group" aria-label="DEFCON lighting" class="mono" style="display:flex;gap:4px;font-size:13px;font-weight:600">
+            ${[4,3,2,1].map(n => `<button class="pill-btn" data-defcon="${n}" style="width:34px;height:34px;text-align:center;border:2px solid ${DEFCON_META[n].color}">${n}</button>`).join('')}
           </div>
         </div>
       </header>
+      <div id="table-coach-slot">${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}</div>
 
-      <div style="display:flex;flex-wrap:wrap;flex:1 1 auto;align-items:stretch">
-        <aside aria-label="Standings" style="flex:1 1 240px;max-width:100%;border-right:1px solid #1E263A;display:flex;flex-direction:column">
-          <div class="mono" style="display:flex;justify-content:space-between;padding:12px 18px 6px;font-size:11px;color:#9AA3B8;letter-spacing:0.1em"><span>12 COUNCILS</span><span>POWER</span></div>
-          ${ranked.map((b, i) => {
-            const you = b.id === s.humanId;
-            return `
-              <button data-pick-rival="${b.id}" data-you="${you}" class="standing-row" style="background:${you ? BONE : 'transparent'};color:${you ? '#070A12' : BONE}">
-                <span class="mono" style="width:16px;font-size:11px">${i + 1}</span>
-                <span aria-hidden="true" style="width:20px;height:14px;flex:none;background:${b.flag}"></span>
-                <span style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${you ? 'You · ' + b.code : b.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${b.id}"></span>`:''}</span>
-                <span class="mono" style="font-size:13px;font-weight:600">${b.power}</span>
-              </button>`;
-          }).join('')}
-          <div style="margin-top:auto;border-top:1px solid #1E263A;padding:12px 16px 16px;display:flex;flex-direction:column;gap:8px">
-            <div class="mono" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;font-size:11px">
-              <span>TR <b id="st-tr">${me.stats.treasury}</b></span><span>MIL <b>${me.stats.military}</b></span>
-              <span>STAB <b id="st-sb">${me.stats.stability}</b></span><span>INF <b>${me.stats.influence}</b></span>
-              <span>INT <b>${me.stats.intel}</b></span><span>CRED <b>${me.stats.cred}</b></span>
+      <div class="table-body-grid">
+        <aside aria-label="Standings" class="table-left-rail">
+          <div class="mono" style="display:flex;justify-content:space-between;padding:7px 12px 4px;font-size:10px;color:#9AA3B8;letter-spacing:0.1em;flex:none"><span>12 COUNCILS</span><span>PWR</span></div>
+          <div class="table-standings-list">
+            ${ranked.map((b, i) => {
+              const you = b.id === s.humanId;
+              return `
+                <button data-pick-rival="${b.id}" data-you="${you}" class="standing-row" style="background:${you ? BONE : 'transparent'};color:${you ? '#070A12' : BONE}">
+                  <span class="mono" style="width:14px;font-size:10px">${i + 1}</span>
+                  <span aria-hidden="true" style="width:16px;height:11px;flex:none;background:${b.flag}"></span>
+                  <span style="flex:1;min-width:0;font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${you ? 'You · ' + b.code : b.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${b.id}"></span>`:''}</span>
+                  <span class="mono" style="font-size:11.5px;font-weight:600">${b.power}</span>
+                </button>`;
+            }).join('')}
+          </div>
+          <div style="border-top:1px solid #1E263A;padding:8px 12px 10px;display:flex;flex-direction:column;gap:6px;flex:none;background:#090D18">
+            <div class="mono" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;font-size:10px">
+              <span>TR <b id="st-tr">${me.stats.treasury}</b></span><span>MIL <b>${me.stats.military}</b></span><span>STB <b id="st-sb">${me.stats.stability}</b></span>
+              <span>INF <b>${me.stats.influence}</b></span><span>INT <b>${me.stats.intel}</b></span><span>CRD <b>${me.stats.cred}</b></span>
             </div>
-            <div style="border-top:1px solid #1E263A;padding-top:8px;display:flex;flex-direction:column;gap:4px">
-              <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;font-weight:600">
+            <div style="border-top:1px solid #1E263A;padding-top:6px;display:flex;flex-direction:column;gap:2px">
+              <div class="mono" style="display:flex;justify-content:space-between;font-size:9.5px;font-weight:600">
                 <span id="intel-code" style="color:#FFB627"></span>
                 <span id="intel-att"></span>
               </div>
-              <div id="intel-hdr" class="mono" style="font-size:9.5px;color:#2FD6B5;letter-spacing:0.08em"></div>
-              <div id="intel-doc" style="font-size:12px;font-weight:700;line-height:1.35"></div>
-              <div id="intel-conf" class="mono" style="font-size:10px;color:#9AA3B8"></div>
+              <div id="intel-hdr" class="mono" style="font-size:9px;color:#2FD6B5;letter-spacing:0.06em"></div>
+              <div id="intel-doc" style="font-size:11px;font-weight:700;line-height:1.28;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
+              <div id="intel-conf" class="mono" style="font-size:9px;color:#9AA3B8"></div>
             </div>
           </div>
         </aside>
 
-        <main style="flex:999 1 640px;min-width:0;display:flex;flex-direction:column">
-          ${s.lastCableTwist ? `<div class="mono" style="padding:7px 18px;background:#151C30;border-bottom:1px solid #27304A;font-size:11px;color:#FFB627">${s.lastCableTwist}</div>` : ''}
-          <div class="mono" style="padding:6px 18px;background:#0C111F;border-bottom:1px solid #1E263A;font-size:10.5px;color:#C3CADB;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap">
-            <span>${s.rumorWire}</span>
-            <span id="cab-alert-chip" style="color:#FF5436;font-weight:600"></span>
-          </div>
-
-          <section aria-label="World map with councils and trade lanes" style="position:relative">
-            <img src="${MAP_SVG_URI}" alt="World map with 12 councils and 6 chokepoints" style="display:block;width:100%;aspect-ratio:1200/578" />
-            <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">
-              <g id="p1-lanes-layer" fill="none" stroke-linecap="round">
-                ${STRAITS_DEF.map(sd => `
-                  <path id="lane-glow-${sd.id}" d="${sd.path}" stroke-width="7" stroke-opacity="0.16" style="transition:stroke 200ms ease"></path>
-                  <path id="lane-line-${sd.id}" d="${sd.path}" stroke-width="3" style="transition:stroke 200ms ease"></path>`).join('')}
-              </g>
-              <g id="p1-contract-arcs" fill="none" stroke-linecap="round"></g>
-              <g fill="none" stroke-linecap="round">
-                <path id="aim-arc" d="" fill="none" stroke="#2FD6B5" stroke-width="2.5" stroke-dasharray="6 6" opacity="0" style="animation:aimBeam 1s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
-                <path id="rival-arc" d="" fill="none" stroke="#B58CFF" stroke-width="2" stroke-dasharray="4 6" opacity="0" style="animation:aimBeam 1.2s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
-              </g>
-            </svg>
-
-            <div class="p1-layer-bar mono" role="group" aria-label="Map layers">
-              <button data-map-layer="lanes" aria-pressed="true" class="p1-layer-btn">LANES</button>
-              <button data-map-layer="contracts" aria-pressed="true" class="p1-layer-btn">ROUTES</button>
-              <button data-map-layer="ports" aria-pressed="true" class="p1-layer-btn">PORTS</button>
-            </div>
-
-            <div id="p1-port-pins"></div>
-
-            ${BLOCS_DEF.map(b => {
-              const leftPct = ((b.capXY[0] / 1200) * 100).toFixed(2), topPct = ((b.capXY[1] / 578) * 100).toFixed(2);
-              const you = b.id === s.humanId, g = (s.blocs[b.id].grudges && s.blocs[b.id].grudges[s.humanId]) || 0;
-              return `
-                <button data-pick-rival="${b.id}" data-map-cap="${b.id}" data-you="${you}" class="cap-pin" title="${b.name} (${b.passive})" style="left:${leftPct}%;top:${topPct}%">
-                  <span style="width:10px;height:8px;background:${b.flag};display:inline-block;flex:none"></span>
-                  <span>${you ? 'YOU' : b.code}</span>
-                  ${g >= 14 ? `<span class="cap-pulse" style="width:6px;height:6px;border-radius:50%;background:#FF5436;display:inline-block"></span>` : ''}
-                </button>`;
-            }).join('')}
-
-            ${STRAITS_DEF.map(sd => `
-              <button data-pick-strait="${sd.id}" class="strait-btn" style="position:absolute;left:${sd.x};top:${sd.y};width:40px;height:40px;margin:-20px 0 0 -20px;display:flex;align-items:center;justify-content:center;z-index:4">
-                <span id="st-halo-${sd.id}" style="position:absolute;inset:2px;border:1px solid transparent;border-radius:50%;transition:border-color 160ms ease"></span>
-                <span id="st-node-${sd.id}" class="strait-node"></span>
-              </button>
-              <span id="st-lbl-${sd.id}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 6px;font-size:9.5px;font-weight:600;letter-spacing:0.08em;white-space:nowrap;pointer-events:none;z-index:4;transition:background-color 180ms ease"></span>`).join('')}
-
-            <div class="mono" style="position:absolute;left:16px;bottom:8px;display:flex;flex-wrap:wrap;gap:12px;font-size:10px;letter-spacing:0.08em;background:rgba(7,10,18,0.7);padding:4px 8px">
-              <span style="color:#2FD6B5">○ OPEN</span><span style="color:#5B8CFF">● ESCORTED</span><span style="color:#FFB627">◇ CONTESTED</span><span style="color:#FF5436">■ BLOCKADED</span>
-              <span style="color:#C3CADB">· CLICK ANY COUNCIL OR STRAIT</span>
-            </div>
-          </section>
-
-          <div style="min-height:48px;display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:0 20px;border-top:1px solid #1E263A;border-bottom:1px solid #1E263A;background:#0C111F">
-            <span id="focus-bar-col" style="width:10px;height:26px;transition:background-color 180ms ease"></span>
-            <span id="focus-title" style="font-size:15px;font-weight:800;font-stretch:110%"></span>
-            <span id="focus-state" class="mono" style="font-size:11px;font-weight:600"></span>
-            <span id="focus-note" class="mono" style="font-size:11px;color:#9AA3B8"></span>
-          </div>
-
-          <div class="p1-desk-tabs" role="tablist" aria-label="Table operations">
-            <button data-table-tab="ORDERS" role="tab" aria-selected="true" class="p1-desk-tab">Orders <span id="tab-badge-orders" class="mono p1-tab-pill">2</span></button>
+        <main class="table-center-col">
+          <div class="p1-desk-tabs" role="tablist" aria-label="Table operations" style="flex:none">
+            <button data-table-tab="ORDERS" role="tab" aria-selected="true" class="p1-desk-tab">Theater &amp; Orders <span id="tab-badge-orders" class="mono p1-tab-pill">2</span></button>
             <button data-table-tab="CONTRACTS" role="tab" aria-selected="false" class="p1-desk-tab">Contracts <span id="tab-badge-contracts" class="mono p1-tab-pill">0</span></button>
             <button data-table-tab="PORTS" role="tab" aria-selected="false" class="p1-desk-tab">Ports &amp; Treaties <span id="tab-badge-ports" class="mono p1-tab-pill">0</span></button>
             <button data-table-tab="CONGRESS" role="tab" aria-selected="false" class="p1-desk-tab">Congress <span id="tab-badge-congress" class="mono p1-tab-pill">0</span></button>
@@ -947,98 +954,186 @@ function mountTableShell() {
             <button data-table-tab="VICTORY" role="tab" aria-selected="false" class="p1-desk-tab">Victory <span id="tab-badge-victory" class="mono p1-tab-pill">4</span></button>
           </div>
 
-          <section id="p1-pane-ORDERS" aria-label="Orders" style="padding:14px 20px 20px;display:flex;flex-direction:column;gap:18px">
-            <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline">
-              <h2 style="margin:0;font-size:13px;letter-spacing:0.14em;font-weight:800">YOUR HAND</h2>
-              <span class="mono" style="font-size:11px;color:#9AA3B8">Play two cards (keys 1–8). Dashed cards fuse a Doctrine.</span>
-            </div>
-            <div style="display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;min-height:236px">
-              ${ORDERS_DEF.map((o, i) => `
-                <button data-order-card="${o.id}" data-idx="${i}" aria-pressed="false" class="hand-card">
-                  <span style="height:66px;flex:none;width:100%;background:${o.color};display:flex;align-items:center;justify-content:center">
-                    <svg width="38" height="38" viewBox="0 0 24 24" fill="none" stroke="#070A12" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${o.icon}"></path></svg>
-                  </span>
-                  <span style="flex:1;display:flex;flex-direction:column;gap:6px;padding:10px 8px;width:100%">
-                    <span style="font-size:14px;font-weight:800;line-height:1.1">${o.name}</span>
-                    <span style="font-size:11px;line-height:1.35;color:#C3CADB">${o.effect}</span>
-                    <span data-card-hint class="mono" style="margin-top:auto;font-size:9px;font-weight:600;line-height:1.4;color:${o.color}"></span>
-                  </span>
-                </button>`).join('')}
-            </div>
-          </section>
-          <section id="p1-pane-CONTRACTS" class="p1-pane" aria-label="Shipping contracts" style="display:none"></section>
-          <section id="p1-pane-PORTS" class="p1-pane" aria-label="Ports and treaties" style="display:none"></section>
-          <section id="p1-pane-CONGRESS" class="p1-pane" aria-label="Maritime Congress and megaprojects" style="display:none"></section>
-          <section id="p1-pane-DOCTRINE" class="p1-pane" aria-label="Policy doctrines and specialist careers" style="display:none"></section>
-          <section id="p1-pane-CAMPAIGN" class="p1-pane" aria-label="Campaign tech, supply chains, fleets, and covert operations" style="display:none"></section>
-          <section id="p1-pane-VICTORY" class="p1-pane" aria-label="Victory tracks and mandate" style="display:none"></section>
+          <div class="mono" style="padding:4px 14px;background:#0C111F;border-bottom:1px solid #1E263A;font-size:10px;color:#C3CADB;display:flex;justify-content:space-between;gap:10px;flex:none;white-space:nowrap;overflow:hidden">
+            <span style="overflow:hidden;text-overflow:ellipsis">${s.lastCableTwist ? `<b style="color:#FFB627">${s.lastCableTwist}</b> · ` : ''}${s.rumorWire}</span>
+            <span id="cab-alert-chip" style="color:#FF5436;font-weight:600;flex:none"></span>
+          </div>
+
+          <div class="table-stage-viewport">
+            <section id="p1-pane-ORDERS" aria-label="Theater map and orders" class="table-map-dock deck-pane-enter">
+              <div id="table-map-stage" class="table-map-box">
+                <div id="table-2d-stage" class="table-map-frame">
+                  <img src="${MAP_SVG_URI}" alt="World map with 12 councils and 6 chokepoints" style="display:block;width:100%;height:100%" />
+                  <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">
+                    <g id="p1-lanes-layer" fill="none" stroke-linecap="round">
+                      ${STRAITS_DEF.map(sd => `
+                        <path id="lane-glow-${sd.id}" d="${sd.path}" stroke-width="7" stroke-opacity="0.16" style="transition:stroke 200ms ease"></path>
+                        <path id="lane-line-${sd.id}" d="${sd.path}" stroke-width="3" style="transition:stroke 200ms ease"></path>`).join('')}
+                    </g>
+                    <g id="p1-contract-arcs" fill="none" stroke-linecap="round"></g>
+                    <g fill="none" stroke-linecap="round">
+                      <path id="aim-arc" d="" fill="none" stroke="#2FD6B5" stroke-width="2.5" stroke-dasharray="6 6" opacity="0" style="animation:aimBeam 1s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
+                      <path id="rival-arc" d="" fill="none" stroke="#B58CFF" stroke-width="2" stroke-dasharray="4 6" opacity="0" style="animation:aimBeam 1.2s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
+                    </g>
+                  </svg>
+                  <div id="p1-port-pins"></div>
+                  ${BLOCS_DEF.map(b => {
+                    const leftPct = ((b.capXY[0] / 1200) * 100).toFixed(2), topPct = ((b.capXY[1] / 578) * 100).toFixed(2);
+                    const you = b.id === s.humanId, g = (s.blocs[b.id].grudges && s.blocs[b.id].grudges[s.humanId]) || 0;
+                    return `
+                      <button data-pick-rival="${b.id}" data-map-cap="${b.id}" data-you="${you}" class="cap-pin" title="${b.name} (${b.passive})" style="left:${leftPct}%;top:${topPct}%">
+                        <span style="width:10px;height:8px;background:${b.flag};display:inline-block;flex:none"></span>
+                        <span>${you ? 'YOU' : b.code}</span>
+                        ${g >= 14 ? `<span class="cap-pulse" style="width:6px;height:6px;border-radius:50%;background:#FF5436;display:inline-block"></span>` : ''}
+                      </button>`;
+                  }).join('')}
+                  ${STRAITS_DEF.map(sd => `
+                    <button data-pick-strait="${sd.id}" class="strait-btn" style="position:absolute;left:${sd.x};top:${sd.y};width:36px;height:36px;margin:-18px 0 0 -18px;display:flex;align-items:center;justify-content:center;z-index:4">
+                      <span id="st-halo-${sd.id}" style="position:absolute;inset:2px;border:1px solid transparent;border-radius:50%;transition:border-color 160ms ease"></span>
+                      <span id="st-node-${sd.id}" class="strait-node"></span>
+                    </button>
+                    <span id="st-lbl-${sd.id}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 5px;font-size:9px;font-weight:600;letter-spacing:0.06em;white-space:nowrap;pointer-events:none;z-index:4;transition:background-color 180ms ease"></span>`).join('')}
+                </div>
+
+                <div id="table-3d-stage" class="globe-stage" style="display:none">
+                  <div id="table-globe-host" style="width:100%;height:100%"></div>
+                  <div class="globe-hud-label mono">
+                    <span style="color:#2FD6B5">● 3D GLOBE ACTIVE</span>
+                    <span>DRAG TO ORBIT · SCROLL TO ZOOM · CLICK BEACONS TO TARGET STRAIT</span>
+                  </div>
+                </div>
+
+                <div style="position:absolute;top:10px;left:12px;z-index:8;display:flex;gap:6px;align-items:center">
+                  <div class="seg-tabs mono" role="group" aria-label="Map projection">
+                    <button data-map-view="2D" aria-pressed="true" class="seg-tab">2D CHART</button>
+                    <button data-map-view="3D" aria-pressed="false" class="seg-tab">3D GLOBE ★</button>
+                  </div>
+                </div>
+
+                <div class="p1-layer-bar mono" role="group" aria-label="Map layers" style="top:10px;right:12px">
+                  <button data-map-layer="lanes" aria-pressed="true" class="p1-layer-btn">LANES</button>
+                  <button data-map-layer="contracts" aria-pressed="true" class="p1-layer-btn">ROUTES</button>
+                  <button data-map-layer="ports" aria-pressed="true" class="p1-layer-btn">PORTS</button>
+                </div>
+
+                <div id="table-map-legend" class="mono" style="position:absolute;left:12px;bottom:8px;display:flex;gap:10px;font-size:9.5px;letter-spacing:0.06em;background:rgba(7,10,18,0.78);padding:3px 8px;z-index:6">
+                  <span style="color:#2FD6B5">○ OPEN</span><span style="color:#5B8CFF">● ESCORTED</span><span style="color:#FFB627">◇ CONTESTED</span><span style="color:#FF5436">■ BLOCKADED</span>
+                </div>
+              </div>
+
+              <div style="height:34px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-top:1px solid #1E263A;background:#0C111F;overflow:hidden">
+                <span id="focus-bar-col" style="width:8px;height:20px;flex:none;transition:background-color 180ms ease"></span>
+                <span id="focus-title" style="font-size:13.5px;font-weight:800;white-space:nowrap"></span>
+                <span id="focus-state" class="mono" style="font-size:10.5px;font-weight:600;white-space:nowrap"></span>
+                <span id="focus-note" class="mono" style="font-size:10.5px;color:#9AA3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+              </div>
+
+              <div class="table-hand-dock">
+                <div style="display:flex;justify-content:space-between;align-items:center">
+                  <h2 style="margin:0;font-size:11px;letter-spacing:0.14em;font-weight:800">YOUR HAND <span style="color:#9AA3B8;font-weight:500">· KEYS 1–8 · DASHED = FUSION</span></h2>
+                  <span class="mono" style="font-size:10px;color:#2FD6B5">Play 2 simultaneous cards</span>
+                </div>
+                <div class="table-hand-row">
+                  ${ORDERS_DEF.map((o, i) => `
+                    <button data-order-card="${o.id}" data-idx="${i}" aria-pressed="false" class="hand-card tilt-3d">
+                      <span style="height:40px;flex:none;width:100%;background:${o.color};display:flex;align-items:center;justify-content:center">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#070A12" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${o.icon}"></path></svg>
+                      </span>
+                      <span style="flex:1;display:flex;flex-direction:column;gap:3px;padding:6px 7px;width:100%;min-height:0">
+                        <span style="font-size:12px;font-weight:800;line-height:1.08">${o.name}</span>
+                        <span style="font-size:9.5px;line-height:1.25;color:#C3CADB;overflow:hidden">${o.effect}</span>
+                        <span data-card-hint class="mono" style="margin-top:auto;font-size:8.5px;font-weight:600;line-height:1.25;color:${o.color}"></span>
+                      </span>
+                    </button>`).join('')}
+                </div>
+              </div>
+            </section>
+
+            <section id="p1-pane-CONTRACTS" class="table-desk-pane deck-pane-enter" aria-label="Shipping contracts" style="display:none"><div id="p1-body-CONTRACTS" class="table-desk-scroll-safe"></div></section>
+            <section id="p1-pane-PORTS" class="table-desk-pane deck-pane-enter" aria-label="Ports and treaties" style="display:none"><div id="p1-body-PORTS" class="table-desk-scroll-safe"></div></section>
+            <section id="p1-pane-CONGRESS" class="table-desk-pane deck-pane-enter" aria-label="Maritime Congress and megaprojects" style="display:none"><div id="p1-body-CONGRESS" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden"></div></section>
+            <section id="p1-pane-DOCTRINE" class="table-desk-pane deck-pane-enter" aria-label="Policy doctrines and specialist careers" style="display:none"><div id="p1-body-DOCTRINE" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden"></div></section>
+            <section id="p1-pane-CAMPAIGN" class="table-desk-pane deck-pane-enter" aria-label="Campaign tech, supply chains, fleets, and covert operations" style="display:none"></section>
+            <section id="p1-pane-VICTORY" class="table-desk-pane deck-pane-enter" aria-label="Victory tracks and mandate" style="display:none"><div id="p1-body-VICTORY" class="table-desk-scroll-safe"></div></section>
+          </div>
         </main>
 
-        <aside aria-label="Order slip and Cabinet" style="flex:1 1 352px;max-width:100%;border-left:1px solid #1E263A;padding:16px 20px;display:flex;flex-direction:column;gap:11px">
-          <div style="display:flex;justify-content:space-between;align-items:center">
-            <h2 style="margin:0;font-size:13px;letter-spacing:0.14em;font-weight:800">ORDER SLIP</h2>
-            <span id="slip-ap-left" class="mono" style="font-size:12px;font-weight:600;color:#FFB627"></span>
+        <aside aria-label="Order slip and Cabinet" class="table-right-rail">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
+            <h2 style="margin:0;font-size:12px;letter-spacing:0.14em;font-weight:800">ORDER SLIP</h2>
+            <span id="slip-ap-left" class="mono" style="font-size:11px;font-weight:600;color:#FFB627"></span>
           </div>
-          <div style="display:flex;flex-direction:column;gap:8px">
+          <div style="display:flex;flex-direction:column;gap:5px;flex:none">
             ${[0,1].map(idx => `
-              <div id="slot-box-${idx}" style="border:1px solid #35405C;border-left:8px solid #27304A;padding:7px 12px;min-height:60px;display:flex;align-items:center;gap:12px;transition:border-color 160ms ease">
-                <div style="flex:1;display:flex;flex-direction:column;gap:3px">
-                  <span id="slot-name-${idx}" style="font-size:15px;font-weight:800"></span>
-                  <span id="slot-tgt-${idx}" class="mono" style="font-size:10.5px;color:#9AA3B8"></span>
+              <div id="slot-box-${idx}" style="border:1px solid #35405C;border-left:6px solid #27304A;padding:5px 10px;min-height:44px;display:flex;align-items:center;gap:8px;transition:border-color 160ms ease">
+                <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:1px">
+                  <span id="slot-name-${idx}" style="font-size:13.5px;font-weight:800"></span>
+                  <span id="slot-tgt-${idx}" class="mono" style="font-size:9.5px;color:#9AA3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
                 </div>
-                <button id="slot-rm-${idx}" data-rm-idx="${idx}" aria-label="Remove order" style="width:40px;height:40px;text-align:center;font-size:20px;color:#9AA3B8">×</button>
+                <button id="slot-rm-${idx}" data-rm-idx="${idx}" aria-label="Remove order" style="width:28px;height:28px;text-align:center;font-size:18px;color:#9AA3B8">×</button>
               </div>`).join('')}
           </div>
-          <div id="slip-combo" style="padding:14px;display:flex;flex-direction:column;gap:6px;min-height:110px;transition:background-color 200ms ease,color 160ms ease,border-color 160ms ease">
-            <span id="combo-kicker" class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.16em"></span>
-            <span id="combo-name" style="font-size:24px;font-weight:900;font-stretch:118%;line-height:1.02"></span>
-            <span id="combo-text" style="font-size:11.5px;font-weight:600;line-height:1.4"></span>
+          <div id="slip-combo" style="padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-height:68px;flex:none;transition:background-color 200ms ease,color 160ms ease,border-color 160ms ease">
+            <span id="combo-kicker" class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em"></span>
+            <span id="combo-name" style="font-size:18px;font-weight:900;font-stretch:118%;line-height:1.02"></span>
+            <span id="combo-text" style="font-size:10.5px;font-weight:600;line-height:1.3"></span>
           </div>
 
-          <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:6px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <span class="mono" style="font-size:10.5px;font-weight:600;letter-spacing:0.12em;color:#FFB627">☎ CABINET RED PHONE</span>
-              <span id="rp-status" class="mono" style="font-size:10px;color:#9AA3B8"></span>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
-              ${MINISTRIES_DEF.map(m => {
-                const ch = MINISTER_MAP[s.cabinet[m.id]];
-                return `<button data-rp="${m.id}" class="pill-btn" style="padding:7px 8px;border:1px solid #27304A;background:#0C111F;display:flex;flex-direction:column;gap:2px">
-                  <span class="mono" style="font-size:9px;color:${m.color};font-weight:600">${m.id.toUpperCase()} <span id="comp-tag-${m.id}" style="color:#FF5436"></span></span>
-                  <span style="font-size:11px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ch ? ch.name : m.name}</span>
-                </button>`;
-              }).join('')}
-            </div>
-            <div id="rp-desc" class="mono" style="font-size:10px;color:#C3CADB;min-height:15px"></div>
-            <div id="purge-row" style="display:none">
-              <button data-act="purge-mole" class="mono pill-btn" style="width:100%;padding:7px 10px;border:1px solid #FF5436;color:#FF5436;font-size:10.5px;font-weight:600;text-align:center">PURGE COMPROMISED MINISTER (−4 TR, −2 STAB)</button>
-            </div>
+          <div class="seg-tabs mono" role="tablist" aria-label="Order slip drawers" style="width:100%;flex:none">
+            <button data-slip-tab="CABINET" role="tab" aria-selected="true" class="seg-tab" style="flex:1;text-align:center">☎ CABINET</button>
+            <button data-slip-tab="ULTIMATUM" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">ULTIMATUM</button>
+            <button data-slip-tab="STAGED" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">STAGED <span id="slip-staged-cnt">0</span></button>
           </div>
 
-          <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:8px">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <h3 style="margin:0;font-size:12px;letter-spacing:0.14em">PUBLIC ULTIMATUM</h3>
-              <button id="btn-toggle-ult" data-act="toggle-ult" class="pill-btn mono" style="min-width:74px;height:38px;text-align:center;border:1px solid #FF5436;font-size:11px;font-weight:600"></button>
+          <div class="slip-drawer-body">
+            <div id="slip-pane-CABINET" style="display:flex;flex-direction:column;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.1em;color:#FFB627">RED PHONE DIRECTIVE</span>
+                <span id="rp-status" class="mono" style="font-size:9.5px;color:#9AA3B8"></span>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
+                ${MINISTRIES_DEF.map(m => {
+                  const ch = MINISTER_MAP[s.cabinet[m.id]];
+                  return `<button data-rp="${m.id}" class="pill-btn" style="padding:6px 7px;border:1px solid #27304A;background:#0C111F;display:flex;flex-direction:column;gap:1px">
+                    <span class="mono" style="font-size:8.5px;color:${m.color};font-weight:600">${m.id.toUpperCase()} <span id="comp-tag-${m.id}" style="color:#FF5436"></span></span>
+                    <span style="font-size:10.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ch ? ch.name : m.name}</span>
+                  </button>`;
+                }).join('')}
+              </div>
+              <div id="rp-desc" class="mono" style="font-size:9.5px;color:#C3CADB;line-height:1.35"></div>
+              <div id="purge-row" style="display:none">
+                <button data-act="purge-mole" class="mono pill-btn" style="width:100%;padding:6px 8px;border:1px solid #FF5436;color:#FF5436;font-size:9.5px;font-weight:600;text-align:center">PURGE COMPROMISED MINISTER (−4 TR, −2 STAB)</button>
+              </div>
             </div>
-            <div id="ult-drawer" class="ult-drawer">
-              <div>
-                <p id="ult-wire" class="mono" style="margin:0;font-size:11.5px;line-height:1.5;background:#F2E7C9;color:#1C170D;border-top:3px dashed #070A12;padding:7px 10px"></p>
-                <div class="mono" style="display:flex;align-items:center;gap:6px;font-size:11px">
-                  <span style="flex:1;color:#9AA3B8">STAKE CRED.</span>
-                  ${[5,10,15].map(v => `<button class="pill-btn" data-stake="${v}" style="width:44px;height:38px;text-align:center;border:1px solid #35405C">${v}</button>`).join('')}
-                </div>
-                <div class="mono" style="display:flex;align-items:center;gap:6px;font-size:11px">
-                  <span style="flex:1;color:#9AA3B8">SECRET INTENT</span>
-                  ${['HONOUR','BLUFF'].map(v => `<button class="pill-btn" data-intent="${v}" style="width:72px;height:38px;text-align:center;border:1px solid #35405C">${v}</button>`).join('')}
+
+            <div id="slip-pane-ULTIMATUM" style="display:none;flex-direction:column;gap:6px">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <h3 style="margin:0;font-size:11px;letter-spacing:0.12em">PUBLIC ULTIMATUM</h3>
+                <button id="btn-toggle-ult" data-act="toggle-ult" class="pill-btn mono" style="min-width:68px;height:30px;text-align:center;border:1px solid #FF5436;font-size:10px;font-weight:600"></button>
+              </div>
+              <div id="ult-drawer" class="ult-drawer">
+                <div>
+                  <p id="ult-wire" class="mono" style="margin:0;font-size:10.5px;line-height:1.4;background:#F2E7C9;color:#1C170D;border-top:3px dashed #070A12;padding:6px 8px"></p>
+                  <div class="mono" style="display:flex;align-items:center;gap:5px;font-size:10px">
+                    <span style="flex:1;color:#9AA3B8">STAKE CRED.</span>
+                    ${[5,10,15].map(v => `<button class="pill-btn" data-stake="${v}" style="width:38px;height:30px;text-align:center;border:1px solid #35405C">${v}</button>`).join('')}
+                  </div>
+                  <div class="mono" style="display:flex;align-items:center;gap:5px;font-size:10px">
+                    <span style="flex:1;color:#9AA3B8">SECRET INTENT</span>
+                    ${['HONOUR','BLUFF'].map(v => `<button class="pill-btn" data-intent="${v}" style="width:66px;height:30px;text-align:center;border:1px solid #35405C">${v}</button>`).join('')}
+                  </div>
                 </div>
               </div>
             </div>
+
+            <div id="slip-pane-STAGED" style="display:none;flex-direction:column;gap:6px;overflow-y:auto">
+              <div id="p1-staged-slot"></div>
+            </div>
           </div>
 
-          <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
-            <div id="p1-staged-slot"></div>
-            <button data-act="seal-transmit" class="cta-btn" style="background:#FF5436;color:#070A12"><span>SEAL AND TRANSMIT</span><span aria-hidden="true">→</span></button>
-            <span class="mono" style="font-size:10px;color:#9AA3B8">SEED ${s.seed} · GRAPH ${s.decisionGraph.length} NODES</span>
+          <div style="margin-top:auto;display:flex;flex-direction:column;gap:5px;flex:none;padding-top:6px;border-top:1px solid #1E263A">
+            <button data-act="seal-transmit" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="height:46px;background:#FF5436;color:#070A12"><span>SEAL AND TRANSMIT</span><span aria-hidden="true">→</span></button>
+            <span class="mono" style="font-size:9.5px;color:#9AA3B8;display:flex;justify-content:space-between"><span>SEED ${s.seed}</span><span>GRAPH ${s.decisionGraph.length} NODES</span></span>
           </div>
         </aside>
       </div>
@@ -1126,8 +1221,9 @@ function patchTableScreen() {
     el.setAttribute('data-partner', partner ? 'true' : 'false');
     el.style.borderColor = on ? BONE : partner ? o.color : '#27304A';
     el.style.borderStyle = partner ? 'dashed' : 'solid';
-    el.style.transform = on ? 'translateY(-14px)' : partner ? `translateY(-6px) rotate(${(k * 0.75).toFixed(1)}deg)` : `translateY(${Math.round(k * k * 0.85)}px) rotate(${(k * 1.1).toFixed(1)}deg)`;
-    el.style.boxShadow = on ? '0 14px 28px rgba(0,0,0,0.55)' : 'none';
+    el.style.setProperty('--ty', on ? '-6px' : partner ? '-2px' : `${Math.round(k * k * 0.45)}px`);
+    el.style.setProperty('--rz', on ? '0deg' : partner ? `${(k * 0.45).toFixed(1)}deg` : `${(k * 0.65).toFixed(1)}deg`);
+    el.style.boxShadow = on ? '0 10px 22px rgba(0,0,0,0.55), 0 0 0 1px rgba(242,239,230,0.4)' : 'none';
     el.querySelector('[data-card-hint]').textContent = on ? '✓ PLAYED' : partner ? '+ ' + partner.name.toUpperCase() : `−${Engine.orderCost(s,s.humanId,id)} TR`;
   });
 
@@ -1237,6 +1333,54 @@ function patchTableScreen() {
     $('tab-badge-victory').classList.toggle('warn', activeHolders > 0);
   }
 
+  // Map projection toggle: 2D Chart vs 3D WebGL Globe
+  const is3D = UI.mapViewMode === '3D';
+  if ($('table-2d-stage')) $('table-2d-stage').style.display = is3D ? 'none' : 'block';
+  if ($('table-3d-stage')) $('table-3d-stage').style.display = is3D ? 'block' : 'none';
+  if ($('table-map-legend')) $('table-map-legend').style.display = is3D ? 'none' : 'flex';
+  document.querySelectorAll('[data-map-view]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.mapView === UI.mapViewMode));
+  });
+  if (is3D && UI.tableTab === 'ORDERS') {
+    if (!tableGlobe && $('table-globe-host')) {
+      tableGlobe = mountTacticalGlobe($('table-globe-host'), {
+        compact: false,
+        autoSpin: true,
+        selectedStrait: UI.selectedStrait,
+        layers: UI.mapLayers,
+        onPickStrait: (sid) => { Sound.click(); UI.selectedStrait = sid; patchTableScreen(); }
+      });
+    }
+    tableGlobe?.setPaused(UI.tableTab !== 'ORDERS');
+    tableGlobe?.setLayers(UI.mapLayers);
+    tableGlobe?.updateState(s, UI.selectedStrait);
+    tableGlobe?.focusStrait(UI.selectedStrait);
+  } else {
+    tableGlobe?.setPaused(true);
+  }
+
+  // Coach bar update
+  if ($('table-coach-slot')) {
+    $('table-coach-slot').innerHTML = UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : '';
+  }
+
+  // Order slip drawer tabs (CABINET | ULTIMATUM | STAGED)
+  const stagedCount = [
+    UI.stagedContract, UI.stagedPortProject, UI.stagedTreaty, UI.stagedDoctrinePick,
+    UI.stagedCongressProposal, UI.stagedAuthorityAction, UI.stagedMegaprojectAction,
+    UI.stagedSpecialistAction, UI.stagedResearchAction, UI.stagedSupplyAction,
+    UI.stagedTaskforceAction, UI.stagedWorldShockAction, UI.stagedGeoProjectAction,
+    UI.stagedLegacyAction, UI.stagedCovertAction
+  ].filter(Boolean).length + Object.keys(UI.treatyResponses || {}).length;
+  if ($('slip-staged-cnt')) $('slip-staged-cnt').textContent = String(stagedCount);
+  document.querySelectorAll('[data-slip-tab]').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.slipTab === UI.slipTab));
+  });
+  for (const st of ['CABINET', 'ULTIMATUM', 'STAGED']) {
+    const sp = $('slip-pane-' + st);
+    if (sp) sp.style.display = UI.slipTab === st ? 'flex' : 'none';
+  }
+
   document.querySelectorAll('[data-table-tab]').forEach(b => {
     b.setAttribute('aria-selected', String(b.dataset.tableTab === UI.tableTab));
   });
@@ -1244,14 +1388,14 @@ function patchTableScreen() {
     const pane = $('p1-pane-' + tab);
     if (pane) pane.style.display = UI.tableTab === tab ? 'flex' : 'none';
   }
-  if (UI.tableTab === 'CONTRACTS' && $('p1-pane-CONTRACTS')) {
-    $('p1-pane-CONTRACTS').innerHTML = renderContractsPane(s, UI.draftContract, UI.stagedContract);
-  } else if (UI.tableTab === 'PORTS' && $('p1-pane-PORTS')) {
-    $('p1-pane-PORTS').innerHTML = renderPortsTreatiesPane(s, UI.stagedPortProject, UI.draftTreaty, UI.stagedTreaty, UI.treatyResponses);
-  } else if (UI.tableTab === 'CONGRESS' && $('p1-pane-CONGRESS')) {
-    $('p1-pane-CONGRESS').innerHTML = renderCongressPane(s, UI.draftCongress, UI.stagedCongressProposal, UI.congressVote, UI.stagedAuthorityAction, UI.stagedMegaprojectAction);
-  } else if (UI.tableTab === 'DOCTRINE' && $('p1-pane-DOCTRINE')) {
-    $('p1-pane-DOCTRINE').innerHTML = renderDoctrineSpecialistsPane(s, UI.stagedDoctrinePick, UI.stagedSpecialistAction);
+  if (UI.tableTab === 'CONTRACTS' && $('p1-body-CONTRACTS')) {
+    $('p1-body-CONTRACTS').innerHTML = renderContractsPane(s, UI.draftContract, UI.stagedContract);
+  } else if (UI.tableTab === 'PORTS' && $('p1-body-PORTS')) {
+    $('p1-body-PORTS').innerHTML = renderPortsTreatiesPane(s, UI.stagedPortProject, UI.draftTreaty, UI.stagedTreaty, UI.treatyResponses);
+  } else if (UI.tableTab === 'CONGRESS' && $('p1-body-CONGRESS')) {
+    $('p1-body-CONGRESS').innerHTML = renderCongressPane(s, UI.draftCongress, UI.stagedCongressProposal, UI.congressVote, UI.stagedAuthorityAction, UI.stagedMegaprojectAction, UI.congressSubTab);
+  } else if (UI.tableTab === 'DOCTRINE' && $('p1-body-DOCTRINE')) {
+    $('p1-body-DOCTRINE').innerHTML = renderDoctrineSpecialistsPane(s, UI.stagedDoctrinePick, UI.stagedSpecialistAction, UI.doctrineSubTab);
   } else if (UI.tableTab === 'CAMPAIGN' && $('p1-pane-CAMPAIGN')) {
     $('p1-pane-CAMPAIGN').innerHTML = renderCampaignPane(s, {
       researchAction: UI.stagedResearchAction,
@@ -1262,12 +1406,12 @@ function patchTableScreen() {
       legacyAction: UI.stagedLegacyAction,
       covertAction: UI.stagedCovertAction,
       covertTargetId: UI.covertTargetId
-    }, UI.relayCovertOps);
-  } else if (UI.tableTab === 'VICTORY' && $('p1-pane-VICTORY')) {
-    $('p1-pane-VICTORY').innerHTML = renderVictoryMandatePane(s);
+    }, UI.relayCovertOps, UI.campaignSubTab);
+  } else if (UI.tableTab === 'VICTORY' && $('p1-body-VICTORY')) {
+    $('p1-body-VICTORY').innerHTML = renderVictoryMandatePane(s);
   }
   if ($('p1-staged-slot')) {
-    $('p1-staged-slot').innerHTML = renderStagedEconomicSummary(s, UI.stagedContract, UI.stagedPortProject, UI.stagedTreaty, UI.treatyResponses, {
+    const stagedHtml = renderStagedEconomicSummary(s, UI.stagedContract, UI.stagedPortProject, UI.stagedTreaty, UI.treatyResponses, {
       doctrinePick: UI.stagedDoctrinePick,
       congressProposal: UI.stagedCongressProposal,
       congressVote: s.congress?.floorMotion ? UI.congressVote : null,
@@ -1282,6 +1426,7 @@ function patchTableScreen() {
       legacyAction: UI.stagedLegacyAction,
       covertAction: UI.stagedCovertAction
     });
+    $('p1-staged-slot').innerHTML = stagedHtml || '<div class="p1-meta-note mono" style="padding:10px;border:1px dashed #27304A">No extra deals staged yet. Visit Contracts, Ports, Congress, Doctrine, or Campaign tabs to add actions to this turn.</div>';
   }
 }
 
@@ -1298,7 +1443,10 @@ function mountResolutionShell() {
       <header class="resolution-header">
         <button data-act="home" class="resolution-brand">CHOKEPOINT</button>
         <span class="mono resolution-turn">TURN ${String(res.turn).padStart(2,'0')}<span> / ${s.maxTurns} <span class="resolution-header-label">· SIMULTANEOUS RESOLUTION</span></span></span>
-        <span class="mono resolution-defcon">DEFCON ${res.defconPrev} → ${res.defconNow}</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
+          <span class="mono resolution-defcon">DEFCON ${res.defconPrev} → ${res.defconNow}</span>
+        </div>
       </header>
       <main class="resolution-layout">
         <section class="resolution-order" aria-label="Resolution order">
@@ -1453,37 +1601,40 @@ function patchResolutionScreen() {
 function mountSummitShell() {
   const s = UI.state, def = getSummitDef(s.turn, s.maxTurns || 15);
   $('app').innerHTML = `
-    <div style="min-height:100vh;display:flex;flex-direction:column;border-top:4px solid #B58CFF">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;min-height:60px;padding:0 20px;border-bottom:1px solid #1E263A">
+    <div class="deck-screen" style="border-top:4px solid #B58CFF">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #1E263A">
         <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:15px;letter-spacing:0.12em">CHOKEPOINT</button>
         <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns} · GLOBAL SUMMIT ${def.num}</span></span>
-        <span class="mono" style="font-size:12px;font-weight:600;background:#B58CFF;color:#070A12;padding:6px 10px">BINDING VOTE</span>
+        <div style="display:flex;align-items:center;gap:8px">
+          <button data-act="open-tutorial" class="mono pill-btn" style="padding:5px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
+          <span class="mono" style="font-size:11px;font-weight:600;background:#B58CFF;color:#070A12;padding:5px 10px">BINDING VOTE</span>
+        </div>
       </header>
-      <main style="flex:1;display:flex;flex-wrap:wrap;align-items:stretch">
-        <section aria-label="Chamber" style="flex:999 1 760px;min-width:0;padding:32px 40px;display:flex;flex-direction:column;align-items:center;gap:20px">
-          <div style="text-align:center;display:flex;flex-direction:column;gap:10px">
-            <span class="mono" style="font-size:11px;color:#B58CFF;letter-spacing:0.14em">${def.motion}</span>
-            <h1 style="margin:0;font-size:clamp(32px,4vw,46px);line-height:1.05;font-weight:900;font-stretch:118%">${def.title}</h1>
+      <main class="summit-shell">
+        <section aria-label="Chamber" style="min-width:0;min-height:0;padding:18px 28px;display:flex;flex-direction:column;align-items:center;gap:12px;overflow:hidden">
+          <div style="text-align:center;display:flex;flex-direction:column;gap:4px;flex:none">
+            <span class="mono" style="font-size:10.5px;color:#B58CFF;letter-spacing:0.14em">${def.motion}</span>
+            <h1 style="margin:0;font-size:clamp(24px,3vw,36px);line-height:1.04;font-weight:900;font-stretch:118%">${def.title}</h1>
           </div>
-          <div id="summit-svg-slot" style="width:100%;max-width:780px"></div>
-          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:12px">
-            ${[['AYE',TEAL],['NAY',RED],['ABSTAIN',AMBER]].map(([v,c]) => `<button class="pill-btn" data-vote="${v}" data-color="${c}" style="width:150px;height:60px;text-align:center;border:2px solid ${c};font-weight:900;letter-spacing:0.12em">${v}</button>`).join('')}
+          <div id="summit-svg-slot" style="flex:1;min-height:0;width:100%;max-width:640px;display:flex;align-items:center;justify-content:center"></div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:10px;flex:none">
+            ${[['AYE',TEAL],['NAY',RED],['ABSTAIN',AMBER]].map(([v,c]) => `<button class="pill-btn tilt-3d" data-vote="${v}" data-color="${c}" style="width:136px;height:46px;text-align:center;border:2px solid ${c};font-weight:900;letter-spacing:0.12em">${v}</button>`).join('')}
           </div>
-          <div style="width:100%;max-width:780px;display:flex;flex-wrap:wrap;gap:8px;margin-top:auto">
-            <div style="flex:1 1 300px;border-top:4px solid #2FD6B5;background:#121829;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
-              <span class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">IF PASSED · TURNS ${s.turn + 1}–${s.maxTurns || 15}</span>
-              <span style="font-size:14px;line-height:1.4">${def.passText}</span>
+          <div style="width:100%;max-width:720px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:none">
+            <div style="border-top:4px solid #2FD6B5;background:#121829;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
+              <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">IF PASSED · TURNS ${s.turn + 1}–${s.maxTurns || 15}</span>
+              <span style="font-size:12.5px;line-height:1.35">${def.passText}</span>
             </div>
-            <div style="flex:1 1 300px;border-top:4px solid #FF5436;background:#121829;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
-              <span class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.14em;color:#FF5436">IF DEFEATED</span>
-              <span style="font-size:14px;line-height:1.4">${def.failText}</span>
+            <div style="border-top:4px solid #FF5436;background:#121829;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
+              <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#FF5436">IF DEFEATED</span>
+              <span style="font-size:12.5px;line-height:1.35">${def.failText}</span>
             </div>
           </div>
         </section>
-        <aside aria-label="Delegations" style="flex:1 1 360px;border-left:1px solid #1E263A;padding:24px;display:flex;flex-direction:column;gap:4px">
-          <div class="mono" style="display:flex;justify-content:space-between;font-size:11px;color:#9AA3B8;letter-spacing:0.14em;margin-bottom:8px"><span>DELEGATIONS</span><span>INFLUENCE</span></div>
-          <div id="summit-rows-slot" style="display:flex;flex-direction:column;gap:4px"></div>
-          <button data-act="confirm-vote" class="cta-btn" style="margin-top:auto;background:#B58CFF;color:#070A12"><span>CONFIRM VOTE</span><span aria-hidden="true">→</span></button>
+        <aside aria-label="Delegations" style="border-left:1px solid #1E263A;padding:14px 18px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden">
+          <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#9AA3B8;letter-spacing:0.14em;flex:none"><span>DELEGATIONS</span><span>INFLUENCE</span></div>
+          <div id="summit-rows-slot" style="flex:1;min-height:0;display:grid;grid-template-rows:repeat(12,minmax(0,1fr));gap:3px"></div>
+          <button data-act="confirm-vote" class="cta-btn" style="height:46px;flex:none;background:#B58CFF;color:#070A12"><span>CONFIRM VOTE</span><span aria-hidden="true">→</span></button>
         </aside>
       </main>
     </div>`;
@@ -1535,11 +1686,11 @@ function patchSummitScreen() {
     el.style.background = on ? c : 'transparent'; el.style.color = on ? '#070A12' : c;
   });
   $('summit-rows-slot').innerHTML = all.map(r => `
-    <div style="display:flex;align-items:center;gap:10px;height:44px;padding:0 10px;background:${r.you ? '#1D2640' : '#0F1525'};border-left:6px solid ${COL[r.st]}">
-      <span class="mono" style="width:32px;font-size:11px;font-weight:600">${r.code}</span>
-      <span style="flex:1;min-width:0;font-size:13px;font-weight:600">${r.name}</span>
-      <span class="mono" style="font-size:10px;font-weight:600;color:${COL[r.st]}">${r.st === 'OPEN' ? (r.you ? 'ABSTAIN' : 'UNDECIDED') : r.st}</span>
-      <span class="mono" style="width:26px;text-align:right;font-size:14px;font-weight:600">${r.w}</span>
+    <div style="display:flex;align-items:center;gap:8px;min-height:0;padding:0 10px;background:${r.you ? '#1D2640' : '#0F1525'};border-left:5px solid ${COL[r.st]}">
+      <span class="mono" style="width:30px;font-size:10px;font-weight:600">${r.code}</span>
+      <span style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.name}</span>
+      <span class="mono" style="font-size:9.5px;font-weight:600;color:${COL[r.st]}">${r.st === 'OPEN' ? (r.you ? 'ABSTAIN' : 'OPEN') : r.st}</span>
+      <span class="mono" style="width:22px;text-align:right;font-size:12.5px;font-weight:600">${r.w}</span>
     </div>`).join('');
 }
 
@@ -1569,95 +1720,117 @@ function mountDebriefShell() {
     .map((v, k) => { const clamped = Math.min(10, Math.max(2, v)), a = (Math.PI / 3) * k - Math.PI / 2; return `${Math.round(180 + Math.cos(a) * clamped * 9)},${Math.round(125 + Math.sin(a) * clamped * 9)}`; }).join(' ');
 
   $('app').innerHTML = `
-    <div style="min-height:100vh;display:flex;flex-direction:column;border-top:4px solid #2FD6B5">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;padding:16px 28px;border-bottom:1px solid #1E263A">
-        <div style="display:flex;flex-direction:column;gap:6px">
-          <span class="mono" style="font-size:11px;color:#9AA3B8;letter-spacing:0.14em">FINAL · TURN ${s.turn} OF ${s.maxTurns} · ${s.decisionGraph.length} CAUSAL NODES</span>
-          <h1 style="margin:0;font-size:32px;font-weight:900;font-stretch:116%">${youWon ? `${winTrackLabel}. <span style="color:#2FD6B5">You held the straits.</span>` : `Rank #${myRank}. <span style="color:#FF5436">${winner.name} claimed ${winTrackLabel}.</span>`}</h1>
+    <div class="deck-screen" style="border-top:4px solid #2FD6B5">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 24px;border-bottom:1px solid #1E263A;flex:none">
+        <div style="display:flex;flex-direction:column;gap:2px">
+          <span class="mono" style="font-size:10px;color:#9AA3B8;letter-spacing:0.14em">FINAL · TURN ${s.turn} OF ${s.maxTurns} · SEED ${s.seed} · HASH ${s.hash}</span>
+          <h1 style="margin:0;font-size:24px;font-weight:900;font-stretch:116%">${youWon ? `${winTrackLabel}. <span style="color:#2FD6B5">You held the straits.</span>` : `Rank #${myRank}. <span style="color:#FF5436">${winner.name} claimed ${winTrackLabel}.</span>`}</h1>
         </div>
-        <div class="mono" style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;font-weight:600">
-          <button data-act="export" style="height:48px;padding:0 18px;border:1px solid #F2EFE6">EXPORT .JSON.GZ</button>
-          <button data-act="copy-seed" style="height:48px;padding:0 18px;border:1px solid #35405C">COPY SEED</button>
-          <button data-act="home" class="cta-btn" style="width:auto;height:48px;background:#2FD6B5;color:#070A12">NEW MATCH →</button>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <div class="seg-tabs mono" role="tablist" aria-label="Debrief sections">
+            <button data-debrief-tab="REPLAY" role="tab" aria-selected="true" class="seg-tab">MAP REPLAY</button>
+            <button data-debrief-tab="CHARTS" role="tab" aria-selected="false" class="seg-tab">POWER &amp; RADAR</button>
+            <button data-debrief-tab="CHRONICLE" role="tab" aria-selected="false" class="seg-tab">VICTORY &amp; CHRONICLE</button>
+          </div>
+          <div class="mono" style="display:flex;gap:6px;font-size:11px;font-weight:600">
+            <button data-act="open-tutorial" style="height:36px;padding:0 10px;border:1px solid #2FD6B5;color:#2FD6B5">? GUIDE</button>
+            <button data-act="export" style="height:36px;padding:0 12px;border:1px solid #F2EFE6">EXPORT</button>
+            <button data-act="copy-seed" style="height:36px;padding:0 12px;border:1px solid #35405C">SEED</button>
+            <button data-act="home" class="cta-btn" style="width:auto;height:36px;padding:0 14px;background:#2FD6B5;color:#070A12">NEW MATCH →</button>
+          </div>
         </div>
       </header>
 
-      <main style="flex:1;display:flex;flex-wrap:wrap;align-items:stretch">
-        <section aria-label="Map replay" style="flex:999 1 720px;min-width:0;display:flex;flex-direction:column;border-right:1px solid #1E263A">
-          <div style="position:relative">
-            <img src="${MAP_SVG_URI}" alt="Replay map" style="display:block;width:100%;aspect-ratio:1200/578" />
-            <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%">
-              <g fill="none" stroke-width="3" stroke-linecap="round">
-                ${STRAITS_DEF.map((sd, n) => `<path id="db-lane-${n}" d="${sd.path}" style="transition:stroke 160ms ease"></path>`).join('')}
-              </g>
-            </svg>
-            ${STRAITS_DEF.map((sd, n) => `
-              <span id="db-nd-${n}" class="strait-node" style="position:absolute;left:${sd.x};top:${sd.y};margin:-8px"></span>
-              <span id="db-lb-${n}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 6px;font-size:10px;font-weight:600;white-space:nowrap;transition:background-color 160ms ease">${sd.name}</span>`).join('')}
-          </div>
-
-          <div style="border-top:1px solid #1E263A;padding:14px 28px;display:flex;flex-direction:column;gap:10px">
-            <div style="display:flex;align-items:baseline;gap:16px;flex-wrap:wrap">
-              <span id="db-tlabel" class="mono" style="font-size:26px;font-weight:600;color:#FFB627"></span>
-              <span id="db-caption" style="font-size:16px;font-weight:700"></span>
+      <main class="debrief-shell">
+        <section id="debrief-pane-REPLAY" class="deck-pane-enter" aria-label="Map replay" style="flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
+          <div class="table-map-box">
+            <div class="table-map-frame">
+              <img src="${MAP_SVG_URI}" alt="Replay map" style="display:block;width:100%;height:100%" />
+              <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%">
+                <g fill="none" stroke-width="3" stroke-linecap="round">
+                  ${STRAITS_DEF.map((sd, n) => `<path id="db-lane-${n}" d="${sd.path}" style="transition:stroke 160ms ease"></path>`).join('')}
+                </g>
+              </svg>
+              ${STRAITS_DEF.map((sd, n) => `
+                <span id="db-nd-${n}" class="strait-node" style="position:absolute;left:${sd.x};top:${sd.y};margin:-8px"></span>
+                <span id="db-lb-${n}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 6px;font-size:10px;font-weight:600;white-space:nowrap;transition:background-color 160ms ease">${sd.name}</span>`).join('')}
             </div>
-            <div style="display:flex;gap:8px;overflow-x:auto">
-              <div aria-hidden="true" class="mono" style="width:84px;flex:none;display:flex;flex-direction:column;gap:3px;padding-top:3px;font-size:10px;line-height:16px;color:#C3CADB">
+          </div>
+          <div style="border-top:1px solid #1E263A;padding:10px 24px 12px;display:flex;flex-direction:column;gap:8px;flex:none;background:#0A0F1B">
+            <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">
+              <span id="db-tlabel" class="mono" style="font-size:20px;font-weight:700;color:#FFB627"></span>
+              <span id="db-caption" style="font-size:14px;font-weight:700"></span>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <div aria-hidden="true" class="mono" style="width:74px;flex:none;display:flex;flex-direction:column;gap:2px;font-size:9px;line-height:13px;color:#C3CADB">
                 ${STRAITS_DEF.map(sd => `<span>${sd.name}</span>`).join('')}
               </div>
-              <div role="group" aria-label="Match tape" style="flex:1;min-width:420px;display:flex;gap:2px">
+              <div role="group" aria-label="Match tape" style="flex:1;min-width:0;display:flex;gap:1px">
                 ${Array.from({ length: totalSteps }, (_, t) => `
-                  <button data-tape-turn="${t + 1}" class="mono" style="flex:1;display:flex;flex-direction:column;gap:3px;padding:2px;border:1px solid transparent;text-align:center;font-size:9px;font-weight:600;line-height:16px;color:#070A12">
-                    ${STRAITS_DEF.map((_, n) => { const [bg, g] = STATE_STYLE[stMap[s.straitHistory[n][t] || 'o']].cell; return `<span style="height:16px;background:${bg}">${g}</span>`; }).join('')}
+                  <button data-tape-turn="${t + 1}" class="mono" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:1px;border:1px solid transparent;text-align:center;font-size:8px;font-weight:600;line-height:13px;color:#070A12">
+                    ${STRAITS_DEF.map((_, n) => { const [bg, g] = STATE_STYLE[stMap[s.straitHistory[n][t] || 'o']].cell; return `<span style="height:13px;background:${bg}">${totalSteps <= 20 ? g : ''}</span>`; }).join('')}
                   </button>`).join('')}
               </div>
             </div>
-            <div style="display:flex;align-items:center;gap:12px">
-              <label for="scrub" class="mono" style="width:80px;font-size:10px;color:#9AA3B8">SCRUB</label>
-              <input id="scrub" type="range" min="1" max="${totalSteps}" step="1" value="${UI.debriefTurn}" style="flex:1;height:44px;margin:0;accent-color:#FFB627" />
+            <div style="display:flex;align-items:center;gap:10px">
+              <label for="scrub" class="mono" style="width:74px;font-size:10px;color:#9AA3B8">SCRUB</label>
+              <input id="scrub" type="range" min="1" max="${totalSteps}" step="1" value="${UI.debriefTurn}" style="flex:1;height:28px;margin:0;accent-color:#FFB627" />
             </div>
-            ${s.consequenceHistory.length > 0 ? `
-              <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:6px">
-                <span class="mono" style="font-size:10.5px;color:#FFB627;letter-spacing:0.14em">CAUSAL CONSEQUENCE CHAIN</span>
-                ${s.consequenceHistory.slice(-4).map(c => `<div class="mono" style="font-size:11px;padding:6px 10px;background:#0C111F;border-left:4px solid ${c.color}">T${c.turn}: <b>${c.from}</b> ──▶ ${c.to}</div>`).join('')}
-              </div>` : ''}
           </div>
         </section>
 
-        <aside style="flex:1 1 500px;padding:20px 28px;display:flex;flex-direction:column;gap:12px">
-          <h2 style="margin:0;font-size:13px;letter-spacing:0.14em">POWER TRAJECTORY</h2>
-          <div class="mono" style="display:flex;flex-wrap:wrap;gap:18px;font-size:11px">
-            <span style="display:flex;align-items:center;gap:8px"><i style="width:22px;height:3px;background:#2FD6B5;display:inline-block"></i><span id="lg-you"></span></span>
-            <span style="display:flex;align-items:center;gap:8px"><i style="width:22px;border-top:2px dashed #FF5436;display:inline-block"></i><span id="lg-win"></span></span>
-            <span style="display:flex;align-items:center;gap:8px"><i style="width:22px;border-top:3px dotted #5B8CFF;display:inline-block"></i><span id="lg-r2"></span></span>
+        <section id="debrief-pane-CHARTS" class="deck-pane-enter" aria-label="Power trajectory and radar" style="display:none;flex:1;min-height:0;padding:18px 26px;grid-template-columns:1.15fr 0.85fr;gap:20px;overflow:hidden">
+          <div class="p1-panel" style="justify-content:center">
+            <div class="p1-panel-head">
+              <h3>POWER TRAJECTORY</h3>
+              <div class="mono" style="display:flex;gap:14px;font-size:10.5px">
+                <span style="color:#2FD6B5" id="lg-you"></span>
+                <span style="color:#FF5436" id="lg-win"></span>
+                <span style="color:#5B8CFF" id="lg-r2"></span>
+              </div>
+            </div>
+            <svg viewBox="0 0 464 220" role="img" aria-label="Power trajectory" style="width:100%;max-height:360px">
+              <path d="M32 20H452M32 80H452M32 140H452M32 200H452" stroke="#1E263A"></path>
+              <g fill="#9AA3B8" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="end">
+                <text x="26" y="23">${Math.round(maxV)}</text><text x="26" y="113">${Math.round((maxV+minV)/2)}</text><text x="26" y="203">${Math.round(minV)}</text>
+              </g>
+              <line id="db-cursor" x1="32" x2="32" y1="12" y2="200" stroke="#FFB627"></line>
+              <polyline points="${toLine(histR2)}" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-dasharray="2 4"></polyline>
+              <polyline points="${toLine(histWin)}" fill="none" stroke="#FF5436" stroke-width="2.5" stroke-dasharray="8 5"></polyline>
+              <polyline points="${toLine(histYou)}" fill="none" stroke="#2FD6B5" stroke-width="3"></polyline>
+              <circle id="db-dot" cx="32" cy="100" r="5" fill="#2FD6B5" stroke="#070A12" stroke-width="2"></circle>
+            </svg>
           </div>
-          <svg viewBox="0 0 464 220" role="img" aria-label="Power trajectory" style="width:100%">
-            <path d="M32 20H452M32 80H452M32 140H452M32 200H452" stroke="#1E263A"></path>
-            <g fill="#9AA3B8" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="end">
-              <text x="26" y="23">${Math.round(maxV)}</text><text x="26" y="113">${Math.round((maxV+minV)/2)}</text><text x="26" y="203">${Math.round(minV)}</text>
-            </g>
-            <line id="db-cursor" x1="32" x2="32" y1="12" y2="200" stroke="#FFB627"></line>
-            <polyline points="${toLine(histR2)}" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-dasharray="2 4"></polyline>
-            <polyline points="${toLine(histWin)}" fill="none" stroke="#FF5436" stroke-width="2.5" stroke-dasharray="8 5"></polyline>
-            <polyline points="${toLine(histYou)}" fill="none" stroke="#2FD6B5" stroke-width="3"></polyline>
-            <circle id="db-dot" cx="32" cy="100" r="5" fill="#2FD6B5" stroke="#070A12" stroke-width="2"></circle>
-          </svg>
-          <h2 style="margin:8px 0 0;font-size:13px;letter-spacing:0.14em;border-top:1px solid #1E263A;padding-top:16px">YOU AGAINST ${winner.id === me.id ? rival2.name.toUpperCase() : winner.name.toUpperCase()}</h2>
-          <svg viewBox="0 0 360 250" role="img" aria-label="Capability comparison radar" style="width:100%;max-width:340px;align-self:center">
-            <polygon points="180,35 258,80 258,170 180,215 102,170 102,80" fill="none" stroke="#2C3652"></polygon>
-            <polygon points="180,80 219,102.5 219,147.5 180,170 141,147.5 141,102.5" fill="none" stroke="#212A42"></polygon>
-            <path d="M180 125V35M180 125L258 80M180 125L258 170M180 125V215M180 125L102 170M180 125L102 80" stroke="#212A42"></path>
-            <polygon points="${hexPts(winner.id === me.id ? rival2 : winner)}" fill="none" stroke="#FF5436" stroke-width="2" stroke-dasharray="7 4"></polygon>
-            <polygon points="${hexPts(me)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
-            <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle">
-              <text x="180" y="22">ECONOMY</text><text x="296" y="78">MILITARY</text><text x="288" y="184">INTEL</text>
-              <text x="180" y="236">INFLUENCE</text><text x="66" y="184">STABILITY</text><text x="66" y="78">REACH</text>
-            </g>
-          </svg>
-          ${renderDebriefVictorySummary(s)}
-          ${renderDebriefChronicle(s)}
-          <span class="mono" style="margin-top:auto;font-size:10px;color:#9AA3B8">SEED ${s.seed} · FINAL STATE ${s.hash} · AUTOSAVED</span>
-        </aside>
+          <div class="p1-panel" style="justify-content:center">
+            <div class="p1-panel-head">
+              <h3>YOU VS ${winner.id === me.id ? rival2.name.toUpperCase() : winner.name.toUpperCase()}</h3>
+              <span class="mono p1-meta-note">CAPABILITY RADAR</span>
+            </div>
+            <svg viewBox="0 0 360 250" role="img" aria-label="Capability comparison radar" style="width:100%;max-height:360px">
+              <polygon points="180,35 258,80 258,170 180,215 102,170 102,80" fill="none" stroke="#2C3652"></polygon>
+              <polygon points="180,80 219,102.5 219,147.5 180,170 141,147.5 141,102.5" fill="none" stroke="#212A42"></polygon>
+              <path d="M180 125V35M180 125L258 80M180 125L258 170M180 125V215M180 125L102 170M180 125L102 80" stroke="#212A42"></path>
+              <polygon points="${hexPts(winner.id === me.id ? rival2 : winner)}" fill="none" stroke="#FF5436" stroke-width="2" stroke-dasharray="7 4"></polygon>
+              <polygon points="${hexPts(me)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
+              <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle">
+                <text x="180" y="22">ECONOMY</text><text x="296" y="78">MILITARY</text><text x="288" y="184">INTEL</text>
+                <text x="180" y="236">INFLUENCE</text><text x="66" y="184">STABILITY</text><text x="66" y="78">REACH</text>
+              </g>
+            </svg>
+          </div>
+        </section>
+
+        <section id="debrief-pane-CHRONICLE" class="deck-pane-enter" aria-label="Victory summary and chronicle" style="display:none;flex:1;min-height:0;padding:18px 26px;grid-template-columns:0.9fr 1.1fr;gap:16px;overflow:hidden">
+          <div style="display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto">
+            ${renderDebriefVictorySummary(s)}
+            ${s.consequenceHistory.length > 0 ? `
+              <div class="p1-panel">
+                <div class="p1-panel-head"><h3>CAUSAL CONSEQUENCE CHAIN</h3></div>
+                ${s.consequenceHistory.slice(-6).map(c => `<div class="mono" style="font-size:11px;padding:6px 10px;background:#070A12;border-left:4px solid ${c.color}">T${c.turn}: <b>${c.from}</b> ──▶ ${c.to}</div>`).join('')}
+              </div>` : ''}
+          </div>
+          <div style="min-height:0;overflow-y:auto">${renderDebriefChronicle(s)}</div>
+        </section>
       </main>
     </div>`;
 }
@@ -1668,6 +1841,13 @@ function patchDebriefScreen() {
   const winner = ranked[0], rival2 = ranked[1]?.id === s.humanId ? ranked[2] : ranked[1];
   const totalSteps = Math.max(1, s.straitHistory[0].length), curIdx = Math.min(totalSteps - 1, Math.max(0, UI.debriefTurn - 1));
   const stMap = { o: 'open', e: 'escorted', c: 'contested', b: 'blockaded' };
+
+  document.querySelectorAll('[data-debrief-tab]').forEach(el => {
+    el.setAttribute('aria-selected', String(el.dataset.debriefTab === UI.debriefTab));
+  });
+  if ($('debrief-pane-REPLAY')) $('debrief-pane-REPLAY').style.display = UI.debriefTab === 'REPLAY' ? 'flex' : 'none';
+  if ($('debrief-pane-CHARTS')) $('debrief-pane-CHARTS').style.display = UI.debriefTab === 'CHARTS' ? 'grid' : 'none';
+  if ($('debrief-pane-CHRONICLE')) $('debrief-pane-CHRONICLE').style.display = UI.debriefTab === 'CHRONICLE' ? 'grid' : 'none';
 
   STRAITS_DEF.forEach((_, n) => {
     const stKey = stMap[s.straitHistory[n][curIdx] || 'o'], col = STATE_STYLE[stKey].color;
@@ -1698,24 +1878,16 @@ function patchDebriefScreen() {
 
 function renderTourModal() {
   const ov = $('modal-overlay');
-  if (!UI.showTour) { ov.innerHTML = ''; return; }
-  ov.innerHTML = `
-    <div style="position:fixed;inset:0;z-index:100;background:rgba(7,10,18,0.84);display:flex;align-items:center;justify-content:center;padding:20px">
-      <div class="modal-card" style="width:100%;max-width:640px;background:#0C111F;border:1px solid #2FD6B5;padding:28px 32px;display:flex;flex-direction:column;gap:16px">
-        <div style="display:flex;justify-content:space-between;align-items:center">
-          <span class="mono" style="font-size:11px;font-weight:600;color:#2FD6B5;letter-spacing:0.14em">SITUATION ROOM BRIEFING</span>
-          <button data-act="close-tour" class="mono" style="font-size:14px;font-weight:600;color:#9AA3B8">CLOSE ×</button>
-        </div>
-        <h2 style="margin:0;font-size:28px;font-weight:900;font-stretch:114%">Causal Web &amp; Ministries</h2>
-        <div style="border-left:6px solid #2FD6B5;background:#151C30;padding:12px 16px;font-size:13px;line-height:1.5">
-          <strong>THEATER DECK &amp; CAUSAL GRAPH:</strong> Your opening crises match your home waters. Every strike, pact, or cover-up logs a node in the dependency graph—if a council you attacked early rises into the Top 3 Superpowers, they will trigger a retaliatory reckoning!
-        </div>
-        <div style="border-left:6px solid #FFB627;background:#151C30;padding:12px 16px;font-size:13px;line-height:1.5;color:#C3CADB">
-          <strong>AUTONOMOUS MINISTRIES:</strong> All 4 Ministers act every turn—hedging markets, running drills, cracking ciphers, or lobbying Summits—and brief you on Resolution. Pairings like Vance + Al-Mansoor unlock cross-ministry synergies!
-        </div>
-        <button data-act="close-tour" class="cta-btn" style="height:48px;background:#2FD6B5;color:#070A12;justify-content:center">RETURN TO TABLE →</button>
-      </div>
-    </div>`;
+  if (!UI.showTutorial) {
+    disposeTutorialGlobe();
+    ov.innerHTML = '';
+    return;
+  }
+  const tourKey = getTourKeyForContext(UI.state, UI.tableTab, UI.lobbyStep);
+  renderTutorialModal(ov, {
+    tourKey,
+    step: UI.tutorialStep
+  });
 }
 
 // =========================================================================
@@ -1732,9 +1904,20 @@ function toggleOrder(id) {
 }
 
 document.body.addEventListener('click', (e) => {
+  if (e.target.closest?.('.tut-click-shield')) {
+    Sound.click(); UI.showTutorial = false; markTutorialSeen(); renderTourModal(); return;
+  }
   const btn = e.target.closest('button'); if (!btn) return;
   const d = btn.dataset;
   if (d.pickBloc !== undefined) { Sound.click(); UI.lobbyIdx = Number(d.pickBloc); if(UI.mode==='HOTSEAT'){const id=BLOCS_DEF[UI.lobbyIdx].id;if(UI.hotseatIds.includes(id)){if(UI.hotseatIds.length>2)UI.hotseatIds=UI.hotseatIds.filter(x=>x!==id);}else if(UI.hotseatIds.length<4)UI.hotseatIds.push(id);} return patchSelectScreen(); }
+  if (d.lobbyTab) { Sound.click(); UI.lobbyInspectorTab = d.lobbyTab; return patchSelectScreen(); }
+  if (d.mapView) { Sound.click(); UI.mapViewMode = d.mapView; return patchTableScreen(); }
+  if (d.slipTab) { Sound.click(); UI.slipTab = d.slipTab; return patchTableScreen(); }
+  if (d.p2Csubtab) { Sound.click(); UI.congressSubTab = d.p2Csubtab; return patchTableScreen(); }
+  if (d.p2Dsubtab) { Sound.click(); UI.doctrineSubTab = d.p2Dsubtab; return patchTableScreen(); }
+  if (d.p3Subtab) { Sound.click(); UI.campaignSubTab = d.p3Subtab; return patchTableScreen(); }
+  if (d.debriefTab) { Sound.click(); UI.debriefTab = d.debriefTab; return patchDebriefScreen(); }
+  if (d.tutJump !== undefined) { Sound.click(); UI.tutorialStep = Number(d.tutJump); return renderTourModal(); }
   if (d.minTab) { Sound.click(); UI.activeMinistryTab = d.minTab; return patchCabinetScreen(); }
   if (d.charId && d.minId) { Sound.click(); UI.cabinetDraft[d.minId] = d.charId; return patchCabinetScreen(); }
   if (d.resTab) { Sound.click(); UI.resTab = d.resTab; return patchResolutionScreen(); }
@@ -1909,8 +2092,37 @@ document.body.addEventListener('click', (e) => {
       MINISTRIES_DEF.forEach(m => { UI.cabinetDraft[m.id] = m.chars[Math.floor(Math.random() * m.chars.length)].id; });
       patchCabinetScreen(); showToast('Randomized Cabinet!'); break;
     case 'mute': Sound.toggle(); if ($('btn-mute')) $('btn-mute').textContent = Sound.isMuted() ? 'SFX OFF' : 'SFX ON'; break;
-    case 'open-tour': Sound.click(); UI.showTour = true; renderTourModal(); break;
-    case 'close-tour': Sound.click(); UI.showTour = false; renderTourModal(); break;
+    case 'open-tour':
+    case 'open-tutorial': Sound.click(); UI.showTutorial = true; UI.tutorialStep = 0; renderTourModal(); break;
+    case 'close-tour':
+    case 'close-tutorial': Sound.click(); UI.showTutorial = false; markTutorialSeen(); renderTourModal(); break;
+    case 'tut-next': {
+      Sound.click();
+      const maxIdx = Math.max(0, getSectionSteps(getTourKeyForContext(UI.state, UI.tableTab, UI.lobbyStep)).length - 1);
+      UI.tutorialStep = Math.min(maxIdx, UI.tutorialStep + 1);
+      renderTourModal(); break;
+    }
+    case 'tut-prev': Sound.click(); UI.tutorialStep = Math.max(0, UI.tutorialStep - 1); renderTourModal(); break;
+    case 'tut-guided-start': {
+      Sound.confirm();
+      UI.showTutorial = false;
+      markTutorialSeen();
+      renderTourModal();
+      UI.coachActive = true;
+      UI.lobbyIdx = 6;
+      UI.mode = 'SOLO';
+      UI.difficulty = 'Standard';
+      UI.campaignTurns = 15;
+      UI.scenarioId = 'STANDARD';
+      const chosen = BLOCS_DEF[6];
+      UI.state = Engine.createInitialState(UI.seedInput, chosen.id, 'Standard', 'SOLO', { ...UI.cabinetDraft }, { maxTurns: 15, scenarioId: 'STANDARD' });
+      UI.cableOptKey = 'B'; UI.pickedOrders = ['pact', 'escort']; UI.redPhonePick = null;
+      UI.selectedStrait = chosen.homeId; UI.selectedRival = 'EAR';
+      UI.tableTab = 'ORDERS'; UI.mapViewMode = '3D'; UI.slipTab = 'CABINET';
+      resetPhase1Drafts(UI.state);
+      UI.defconPreview = null; Storage.save(UI.state); render(); break;
+    }
+    case 'dismiss-coach': Sound.click(); UI.coachActive = false; MOUNTED_SCREEN = ''; render(); break;
     case 'rand-seed': Sound.click(); UI.seedInput = String(Math.floor(10000000 + Math.random() * 89999999)); $('input-seed').value = UI.seedInput; showToast('Seed: ' + UI.seedInput); break;
     case 'copy-relay': {const invite=new URL(location.href);invite.search='';invite.searchParams.set('room',UI.roomCode);copyTextSafe(invite.href);showToast('Copied relay room link');break;}
     case 'import': $('file-import-lobby')?.click(); break;
@@ -2159,5 +2371,46 @@ window.addEventListener('DOMContentLoaded', async () => {
   const sv = Storage.load();
   if (sv && sv.state) UI.savedMeta = { turn: sv.state.turn };
   render();
+  if (!hasSeenTutorial() && !sv && !roomParam) {
+    UI.showTutorial = true;
+    UI.tutorialStep = 0;
+    requestAnimationFrame(() => renderTourModal());
+  }
   try{if(localStorage.getItem('chokepoint-last-room')){const b=document.createElement('button');b.dataset.act='resume-relay';b.textContent='Rejoin last relay room';b.style.cssText='padding:12px;text-decoration:underline;color:#2FD6B5';document.querySelector('aside')?.appendChild(b);}}catch{}
+
+  // Delegated 3D tactile card tilt with specular sheen (respects reduced motion)
+  if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+    let activeTilt = null;
+    document.body.addEventListener('pointermove', (e) => {
+      const card = e.target.closest?.('.tilt-3d');
+      if (activeTilt && activeTilt !== card) {
+        activeTilt.style.setProperty('--rx', '0deg');
+        activeTilt.style.setProperty('--ry', '0deg');
+        activeTilt = null;
+      }
+      if (!card) return;
+      activeTilt = card;
+      const r = card.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      const px = (e.clientX - r.left) / r.width;
+      const py = (e.clientY - r.top) / r.height;
+      card.style.setProperty('--rx', ((0.5 - py) * 7).toFixed(2) + 'deg');
+      card.style.setProperty('--ry', ((px - 0.5) * 9).toFixed(2) + 'deg');
+      card.style.setProperty('--mx', (px * 100).toFixed(1) + '%');
+      card.style.setProperty('--my', (py * 100).toFixed(1) + '%');
+    });
+    document.body.addEventListener('pointerleave', () => {
+      if (activeTilt) {
+        activeTilt.style.setProperty('--rx', '0deg');
+        activeTilt.style.setProperty('--ry', '0deg');
+        activeTilt = null;
+      }
+    });
+  }
+  window.addEventListener('resize', () => { if (UI.showTutorial) renderTourModal(); });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && UI.showTutorial) {
+      UI.showTutorial = false; markTutorialSeen(); renderTourModal();
+    }
+  });
 });

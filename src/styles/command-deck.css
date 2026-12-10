@@ -1,0 +1,622 @@
+/* =========================================================================
+   ZERO-SCROLL COMMAND DECK + 3D PERSPECTIVE TRANSITIONS + INTERACTIVE TUTORIAL
+   ========================================================================= */
+
+@media (min-width: 960px) {
+  html, body {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden !important;
+  }
+  #app {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+    perspective: 1400px;
+    transform-style: preserve-3d;
+    transition: opacity 280ms cubic-bezier(0.22, 1, 0.36, 1), transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+.transition-ghost {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+  overflow: hidden;
+  transform-origin: 50% 42%;
+  will-change: opacity, transform, filter;
+  transition: opacity 240ms ease-out, transform 280ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease-out;
+}
+
+.deck-screen {
+  height: 100dvh;
+  max-height: 100dvh;
+  width: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: radial-gradient(circle at 50% 0%, #0E172B 0%, #070A12 65%);
+}
+
+@media (max-width: 959px) {
+  .deck-screen {
+    height: auto;
+    max-height: none;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+}
+
+@keyframes deckPaneIn {
+  from {
+    opacity: 0;
+    transform: perspective(1100px) translateY(8px) rotateX(-2.2deg) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(1100px) translateY(0) rotateX(0deg) scale(1);
+  }
+}
+
+.deck-pane-enter {
+  animation: deckPaneIn 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: 50% 0%;
+}
+
+/* Tactile 3D pointer-tilt cards with dynamic specular sheen */
+.tilt-3d {
+  position: relative;
+  transform-style: preserve-3d;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotateZ(var(--rz, 0deg)) translateY(var(--ty, 0px));
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms ease, background-color 150ms ease, box-shadow 200ms ease;
+}
+.tilt-3d::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(242, 239, 230, 0.14), transparent 58%);
+  transition: opacity 180ms ease;
+}
+.tilt-3d:hover::after {
+  opacity: 1;
+}
+
+/* 3D Globe Stage */
+.globe-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  background: radial-gradient(circle at 50% 50%, #10203E 0%, #080E1C 62%, #050810 100%);
+  overflow: hidden;
+}
+.globe-stage::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(47, 214, 181, 0.14);
+  pointer-events: none;
+  z-index: 2;
+}
+.globe-hud-label {
+  position: absolute;
+  left: 14px;
+  bottom: 10px;
+  z-index: 4;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 4px 10px;
+  background: rgba(7, 10, 18, 0.82);
+  border: 1px solid #24304D;
+  font-size: 10px;
+  color: #C3CADB;
+  pointer-events: none;
+}
+
+/* Segmented Section Pills (replaces vertical scrolling with crisp tabs!) */
+.seg-tabs {
+  display: inline-flex;
+  align-items: stretch;
+  background: #070A12;
+  border: 1px solid #242E47;
+  padding: 2px;
+  gap: 2px;
+}
+.seg-tab {
+  padding: 5px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #9AA3B8;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.seg-tab:hover { color: #F2EFE6; }
+.seg-tab[aria-selected="true"], .seg-tab[aria-pressed="true"] {
+  background: #2FD6B5;
+  color: #070A12;
+}
+
+/* Zero-Scroll Lobby Layout */
+.lobby-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 396px;
+  height: 100dvh;
+  overflow: hidden;
+}
+.lobby-main {
+  min-width: 0;
+  min-height: 0;
+  padding: 18px 26px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.lobby-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.lobby-tile {
+  height: 100% !important;
+  min-height: 0;
+}
+.lobby-aside {
+  background: #0C111F;
+  border-left: 1px solid #1E263A;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.lobby-globe-wrap {
+  position: relative;
+  height: 196px;
+  flex: none;
+  border-bottom: 1px solid #1E263A;
+}
+.lobby-aside-body {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 12px 20px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+
+/* Zero-Scroll Table Layout (3-column War Room) */
+.table-body-grid {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr) 338px;
+  overflow: hidden;
+}
+.table-left-rail {
+  border-right: 1px solid #1E263A;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.table-standings-list {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: repeat(12, minmax(0, 1fr));
+}
+.table-standings-list .standing-row {
+  height: auto !important;
+  min-height: 0;
+  padding: 0 12px !important;
+}
+.table-center-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.table-stage-viewport {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.table-map-dock {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.table-map-box {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  background: #060911;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.table-map-frame {
+  position: relative;
+  height: 100%;
+  max-width: 100%;
+  aspect-ratio: 1200 / 578;
+}
+.table-hand-dock {
+  flex: none;
+  padding: 8px 14px 10px;
+  border-top: 1px solid #1E263A;
+  background: #0A0F1B;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.table-hand-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+  padding-top: 8px;
+}
+.table-hand-row .hand-card {
+  height: 146px !important;
+  min-width: 0 !important;
+}
+.table-desk-pane {
+  flex: 1 1 0;
+  min-height: 0;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+.table-desk-scroll-safe {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+.table-right-rail {
+  border-left: 1px solid #1E263A;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden;
+  background: #090D18;
+}
+.slip-drawer-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow: hidden;
+}
+
+/* Zero-Scroll Cabinet, Cable, Summit, Debrief adjustments */
+.cabinet-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 390px;
+  height: 100dvh;
+  overflow: hidden;
+}
+.cable-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 430px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.summit-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 356px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.debrief-shell {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Zero-Scroll Desktop Resolution Fit (keeps all 4 Cabinet/Rival cards cleanly visible) */
+@media (min-width: 1040px) {
+  .resolution-page {
+    overflow: hidden;
+  }
+  .resolution-header {
+    min-height: 52px;
+    padding: 8px 20px;
+  }
+  .resolution-layout {
+    padding: 14px 20px;
+    gap: 18px;
+    overflow: hidden;
+    align-items: stretch;
+  }
+  .resolution-order {
+    position: static;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .resolution-order-note {
+    margin: 4px 0 10px;
+    font-size: 11px;
+  }
+  .resolution-tier-list {
+    gap: 6px;
+  }
+  .resolution-tier.tier-btn {
+    min-height: 60px;
+    padding: 9px 10px;
+  }
+  .resolution-dossier {
+    min-height: 0;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .resolution-headline {
+    font-size: clamp(18px, 1.45vw, 22px);
+    line-height: 1.15;
+  }
+  .resolution-map-card {
+    flex: none;
+  }
+  .resolution-map-scene {
+    max-width: 440px;
+  }
+  .resolution-map-legend {
+    padding: 4px 12px 8px;
+  }
+  .resolution-trade {
+    padding: 10px 14px;
+  }
+  .resolution-lane-value strong {
+    font-size: 18px;
+  }
+  .resolution-alert {
+    padding: 7px 10px;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .resolution-reports {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .resolution-report-tabs {
+    flex: none;
+    margin-bottom: 8px;
+  }
+  .resolution-report-tabs > button {
+    padding: 7px 10px;
+  }
+  .resolution-reports > [role="tabpanel"] {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
+  }
+  .resolution-report-card, .resolution-rival-card {
+    padding: 8px 11px;
+  }
+  .resolution-report-card p, .resolution-rival-card p {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.38;
+  }
+  .resolution-dispatch {
+    padding: 16px 18px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .resolution-dispatch-masthead {
+    padding-bottom: 10px;
+  }
+  .resolution-dispatch-masthead > div {
+    font-size: 26px;
+  }
+  .resolution-dispatch-lead {
+    padding: 12px 0;
+  }
+  .resolution-dispatch h2 {
+    font-size: 23px;
+    margin: 8px 0 6px;
+  }
+  .resolution-dispatch p {
+    font-size: 13px;
+    line-height: 1.38;
+  }
+  .resolution-dispatch-story {
+    padding: 11px 0;
+  }
+  .resolution-dispatch h3 {
+    font-size: 16px;
+    margin: 0 0 4px;
+  }
+  .resolution-action-inner {
+    padding: 10px 20px;
+  }
+}
+
+/* Anchored Contextual Section Spotlight Tutorial */
+.tut-anchor-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  pointer-events: none;
+}
+.tut-click-shield {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  background: transparent;
+}
+.tut-spotlight-ring {
+  position: fixed;
+  pointer-events: none;
+  border: 2px solid #2FD6B5;
+  box-shadow: 0 0 0 9999px rgba(5, 8, 15, 0.72), 0 0 28px rgba(47, 214, 181, 0.45);
+  transition: left 240ms cubic-bezier(0.22, 1, 0.36, 1), top 240ms cubic-bezier(0.22, 1, 0.36, 1), width 240ms cubic-bezier(0.22, 1, 0.36, 1), height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 2201;
+}
+.tut-popover {
+  position: fixed;
+  z-index: 2205;
+  pointer-events: auto;
+  background: linear-gradient(155deg, #0F182D 0%, #090E1B 100%);
+  border: 1px solid #2FD6B5;
+  border-top: 3px solid #2FD6B5;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.78), 0 0 28px rgba(47, 214, 181, 0.16);
+  display: flex;
+  flex-direction: column;
+  animation: deckPaneIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.tut-popover::before {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #0F182D;
+  border: 1px solid #2FD6B5;
+  transform: rotate(45deg);
+  display: none;
+}
+.tut-popover[data-arrow="left"]::before {
+  display: block;
+  left: -7px;
+  top: 34px;
+  border-right: 0;
+  border-top: 0;
+}
+.tut-popover[data-arrow="right"]::before {
+  display: block;
+  right: -7px;
+  top: 34px;
+  border-left: 0;
+  border-bottom: 0;
+}
+.tut-popover[data-arrow="top"]::before {
+  display: block;
+  top: -7px;
+  left: 50%;
+  margin-left: -6px;
+  border-right: 0;
+  border-bottom: 0;
+}
+.tut-popover[data-arrow="bottom"]::before {
+  display: block;
+  bottom: -7px;
+  left: 50%;
+  margin-left: -6px;
+  border-left: 0;
+  border-top: 0;
+}
+.tut-pop-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #1E263A;
+  background: rgba(7, 10, 18, 0.65);
+}
+.tut-pop-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.tut-pop-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid #1E263A;
+  background: #070A12;
+}
+.tut-steps-bar {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+.tut-step-dot {
+  height: 5px;
+  width: 18px;
+  background: #232D47;
+  transition: background-color 180ms ease, width 180ms ease;
+}
+.tut-step-dot.done { background: #2FD6B5; }
+.tut-step-dot.active { background: #FFB627; width: 30px; }
+
+/* Turn 1 Live Coach Banner + Target Spotlight */
+.coach-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 16px;
+  background: linear-gradient(90deg, rgba(47, 214, 181, 0.16) 0%, rgba(16, 26, 48, 0.96) 55%, rgba(91, 140, 255, 0.14) 100%);
+  border-bottom: 1px solid #2FD6B5;
+  font-size: 11.5px;
+  flex: none;
+}
+@keyframes coachRing {
+  0%, 100% { box-shadow: 0 0 0 2px #2FD6B5, 0 0 18px rgba(47, 214, 181, 0.55); }
+  50% { box-shadow: 0 0 0 4px #FFB627, 0 0 26px rgba(255, 182, 39, 0.65); }
+}
+[data-coach-focus="true"] {
+  animation: coachRing 1.5s ease-in-out infinite !important;
+  position: relative;
+  z-index: 12;
+}
+
+/* Shorter Laptop Viewport Tuning (1280x720 / 1366x768) */
+@media (min-width: 960px) and (max-width: 1380px) {
+  .table-body-grid { grid-template-columns: 214px minmax(0, 1fr) 308px; }
+  .table-standings-list .standing-row { padding: 0 8px !important; gap: 6px !important; }
+  .p1-desk-tab { padding: 7px 8px !important; font-size: 11px !important; gap: 4px !important; }
+}
+@media (min-width: 960px) and (max-height: 780px) {
+  .lobby-globe-wrap { height: 148px; }
+  .table-hand-row .hand-card { height: 124px !important; }
+  .table-hand-dock { padding: 5px 12px 6px; }
+  .resolution-map-scene { max-width: 340px; }
+}
+
+@media (max-width: 959px) {
+  .lobby-shell, .cabinet-shell, .cable-shell, .summit-shell, .table-body-grid {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+    overflow: visible;
+  }
+  .lobby-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: auto; }
+  .table-hand-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

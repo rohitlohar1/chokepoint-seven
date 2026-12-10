@@ -10,7 +10,7 @@ import {
 import { Engine } from '../game/engine.js';
 import { escapeHTML } from './relay-room.js';
 
-export function renderCongressPane(state, draftCongress, stagedCongressProposal, congressVote, stagedAuthorityAction, stagedMegaprojectAction) {
+export function renderCongressPane(state, draftCongress, stagedCongressProposal, congressVote, stagedAuthorityAction, stagedMegaprojectAction, subTab = 'FLOOR') {
   const meId = state.humanId;
   const me = state.blocs[meId];
   const myDel = Engine.computeDelegates(state, meId, Engine.cabinetModifiers(state, meId).summitVoteBonus || 0);
@@ -172,45 +172,62 @@ export function renderCongressPane(state, draftCongress, stagedCongressProposal,
       </div>`;
   }).join('');
 
-  return `
-    <div class="p1-grid-2">
-      <div style="display:flex;flex-direction:column;gap:14px">
-        <section class="p1-panel" aria-label="Maritime Congress floor">
+  const cTabs = [
+    ['FLOOR', floor ? 'Congress Floor · VOTE' : 'Congress Floor & Law'],
+    ['MEGA', `Megaprojects (${(state.completedMegaprojects || []).filter(m => !m.stalled).length}/3)`],
+    ['AUTH', `Independent Authorities (${INDEPENDENT_PORTS_DEF.length})`]
+  ];
+  const activeCSub = cTabs.some(([id]) => id === subTab) ? subTab : 'FLOOR';
+  let cBody = '';
+  if (activeCSub === 'FLOOR') {
+    cBody = `
+      <div class="p1-grid-2" style="flex:1;min-height:0">
+        <section class="p1-panel" aria-label="Maritime Congress floor" style="min-height:0;overflow-y:auto">
           <div class="p1-panel-head">
             <h3>Maritime Congress</h3>
             <span class="mono p1-meta-note">Your delegates: <strong style="color:${VIOLET}">${myDel}</strong></span>
           </div>
           ${floorHtml}
         </section>
-        <section class="p1-panel" aria-label="Active Congress resolutions">
+        <section class="p1-panel" aria-label="Active Congress resolutions" style="min-height:0;overflow-y:auto">
           <div class="p1-panel-head">
             <h3>Enacted resolutions</h3>
             <span class="mono p1-meta-note">${activeRes.length} active</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px">${activeResHtml}</div>
         </section>
-      </div>
+      </div>`;
+  } else if (activeCSub === 'MEGA') {
+    cBody = `
+      <section class="p1-panel" aria-label="International megaprojects" style="flex:1;min-height:0;overflow-y:auto">
+        <div class="p1-panel-head">
+          <h3>International megaprojects</h3>
+          <span class="mono p1-meta-note">${(state.completedMegaprojects || []).filter(m => !m.stalled).length} completed · Joint global races</span>
+        </div>
+        <div class="p1-grid-3">${megaHtml}</div>
+      </section>`;
+  } else {
+    cBody = `
+      <section class="p1-panel" aria-label="Independent ports and authorities" style="flex:1;min-height:0;overflow-y:auto">
+        <div class="p1-panel-head">
+          <h3>Independent authorities</h3>
+          <span class="mono p1-meta-note">Earn backing via routes, escorts &amp; patronage</span>
+        </div>
+        <div class="p1-grid-2">${authHtml}</div>
+      </section>`;
+  }
 
-      <div style="display:flex;flex-direction:column;gap:14px">
-        <section class="p1-panel" aria-label="International megaprojects">
-          <div class="p1-panel-head">
-            <h3>International megaprojects</h3>
-            <span class="mono p1-meta-note">${(state.completedMegaprojects || []).filter(m => !m.stalled).length} completed</span>
-          </div>
-          ${megaHtml}
-        </section>
-        <section class="p1-panel" aria-label="Independent ports and authorities">
-          <div class="p1-panel-head">
-            <h3>Independent authorities</h3>
-            <span class="mono p1-meta-note">Earn backing via routes &amp; escorts</span>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:8px">${authHtml}</div>
-        </section>
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;flex:none">
+      <div class="seg-tabs mono" role="tablist" aria-label="Congress sections">
+        ${cTabs.map(([id, label]) => `<button data-p2-csubtab="${id}" role="tab" aria-selected="${id === activeCSub}" class="seg-tab">${label}</button>`).join('')}
       </div>
-    </div>`;
+      <span class="mono" style="font-size:10.5px;color:${VIOLET};font-weight:700">YOUR DELEGATES: ${myDel} · ${activeRes.length} ENACTED LAW${activeRes.length === 1 ? '' : 'S'}</span>
+    </div>
+    ${cBody}`;
 }
 
-export function renderDoctrineSpecialistsPane(state, stagedDoctrinePick, stagedSpecialistAction) {
+export function renderDoctrineSpecialistsPane(state, stagedDoctrinePick, stagedSpecialistAction, subTab = 'DOCTRINES') {
   const meId = state.humanId;
   const me = state.blocs[meId];
   const myDoc = state.doctrines?.[meId] || { id: null, branchId: null, adoptedTurn: 0 };
@@ -277,14 +294,14 @@ export function renderDoctrineSpecialistsPane(state, stagedDoctrinePick, stagedS
   } else if (mySpec.cooldown > 0) {
     specHtml = `<div class="p1-meta-note">Specialist office recruiting new candidates (${mySpec.cooldown} turn${mySpec.cooldown === 1 ? '' : 's'} cooldown remaining).</div>`;
   } else {
-    specHtml = `<div style="display:flex;flex-direction:column;gap:8px">${SPECIALISTS_DEF.map(sDef => {
+    specHtml = `<div class="p1-grid-2">${SPECIALISTS_DEF.map(sDef => {
       const staged = stagedSpecialistAction?.kind === 'RECRUIT' && stagedSpecialistAction.specialistId === sDef.id;
       return `
         <div class="p1-upgrade-card" style="--u-col:${sDef.color}">
           <div class="p1-upgrade-top"><strong>${sDef.name}</strong><span class="mono p1-chip">${sDef.recruitCost} TR</span></div>
           <div class="p1-meta-note"><strong>Sustained:</strong> ${sDef.sustained}</div>
           <div class="p1-meta-note"><strong>Intervention:</strong> ${sDef.interventionName} — ${sDef.intervention}</div>
-          <button data-p2-spec-recruit="${sDef.id}" class="p1-action-btn" aria-pressed="${staged}" ${(!staged && me.stats.treasury < sDef.recruitCost) ? 'disabled' : ''}>
+          <button data-p2-spec-recruit="${sDef.id}" class="p1-action-btn" style="margin-top:auto" aria-pressed="${staged}" ${(!staged && me.stats.treasury < sDef.recruitCost) ? 'disabled' : ''}>
             ${staged ? `Recruiting ${sDef.name} (cancel)` : `Recruit ${sDef.name} (−${sDef.recruitCost} TR)`}
           </button>
         </div>`;
@@ -296,37 +313,52 @@ export function renderDoctrineSpecialistsPane(state, stagedDoctrinePick, stagedS
     .filter(id => id !== meId && state.doctrines?.[id]?.id && state.doctrines[id].id !== myDoc.id && (state.softPower?.[id] || 0) > myRes)
     .map(id => `${state.blocs[id].code} (SP ${state.softPower[id]})`);
 
-  return `
-    <div class="p1-grid-3">${doctrineCards}</div>
-    <div class="p1-grid-2">
-      <section class="p1-panel" aria-label="Specialist career">
-        <div class="p1-panel-head">
-          <h3>Specialist career</h3>
-          <span class="mono p1-meta-note">${mySpec.active ? 'Sustained or Intervention' : 'Recruit 1 specialist'}</span>
-        </div>
-        ${specHtml}
-      </section>
+  const dTabs = [
+    ['DOCTRINES', myDoc.id ? `National Doctrine · ${DOCTRINE_MAP[myDoc.id]?.name || 'Adopted'}` : 'National Doctrines (3)'],
+    ['SPECIALISTS', `Specialists & Soft Power (${mySpec.active ? SPECIALIST_MAP[mySpec.active.id]?.name : 'Recruit'})`]
+  ];
+  const activeDSub = dTabs.some(([id]) => id === subTab) ? subTab : 'DOCTRINES';
 
-      <section class="p1-panel" aria-label="Soft power and domestic resilience">
-        <div class="p1-panel-head">
-          <h3>Soft power &amp; resilience</h3>
-          <span class="mono p1-meta-note">Delegates: ${myDel}</span>
-        </div>
-        <div class="p1-preview-strip mono" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-          <div class="p1-metric"><span>Soft power</span><strong style="color:${AMBER}">${mySp}</strong></div>
-          <div class="p1-metric"><span>Resilience</span><strong style="color:${TEAL}">${myRes}</strong></div>
-          <div class="p1-metric"><span>Blocs swayed</span><strong style="color:${VIOLET}">${swayed.length} / 5</strong></div>
-        </div>
-        <div class="p1-conc-bar ${pressurers.length ? 'warn' : ''}">
-          ${pressurers.length
-            ? `<strong>Ideological pressure active:</strong> ${pressurers.join(', ')} exceed your Domestic Resilience (${myRes}), causing −2 Stability/turn. Counter by investing in Stability, building a Bonded Warehouse, or adopting Sovereign Industry.`
-            : `<strong>Domestic resilience holds:</strong> No opposing-doctrine rival exceeds your Resilience (${myRes}).`}
-        </div>
-        <div class="p1-meta-note">
-          ${swayed.length
-            ? `Your Soft Power (${mySp}) currently sways: ${swayed.map(id => `${state.blocs[id].code} (Res ${state.resilience[id]})`).join(', ')}.`
-            : 'Build Soft Power via treaties, Emergency Aid, Grain routes, Open Seas media reach, Megaprojects, or a Public Diplomat.'}
-        </div>
-      </section>
-    </div>`;
+  const dBody = activeDSub === 'DOCTRINES'
+    ? `<div class="p1-grid-3" style="flex:1;min-height:0">${doctrineCards}</div>`
+    : `<div style="display:grid;grid-template-columns:1.45fr 0.85fr;gap:12px;flex:1;min-height:0">
+        <section class="p1-panel" aria-label="Specialist career" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Specialist career</h3>
+            <span class="mono p1-meta-note">${mySpec.active ? 'Sustained or Intervention' : 'Recruit 1 specialist'}</span>
+          </div>
+          ${specHtml}
+        </section>
+
+        <section class="p1-panel" aria-label="Soft power and domestic resilience" style="min-height:0;overflow-y:auto">
+          <div class="p1-panel-head">
+            <h3>Soft power &amp; resilience</h3>
+            <span class="mono p1-meta-note">Delegates: ${myDel}</span>
+          </div>
+          <div class="p1-preview-strip mono" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+            <div class="p1-metric"><span>Soft power</span><strong style="color:${AMBER}">${mySp}</strong></div>
+            <div class="p1-metric"><span>Resilience</span><strong style="color:${TEAL}">${myRes}</strong></div>
+            <div class="p1-metric"><span>Blocs swayed</span><strong style="color:${VIOLET}">${swayed.length} / 5</strong></div>
+          </div>
+          <div class="p1-conc-bar ${pressurers.length ? 'warn' : ''}">
+            ${pressurers.length
+              ? `<strong>Ideological pressure active:</strong> ${pressurers.join(', ')} exceed your Domestic Resilience (${myRes}), causing −2 Stability/turn. Counter by investing in Stability, building a Bonded Warehouse, or adopting Sovereign Industry.`
+              : `<strong>Domestic resilience holds:</strong> No opposing-doctrine rival exceeds your Resilience (${myRes}).`}
+          </div>
+          <div class="p1-meta-note">
+            ${swayed.length
+              ? `Your Soft Power (${mySp}) currently sways: ${swayed.map(id => `${state.blocs[id].code} (Res ${state.resilience[id]})`).join(', ')}.`
+              : 'Build Soft Power via treaties, Emergency Aid, Grain routes, Open Seas media reach, Megaprojects, or a Public Diplomat.'}
+          </div>
+        </section>
+      </div>`;
+
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;flex:none">
+      <div class="seg-tabs mono" role="tablist" aria-label="Doctrine sections">
+        ${dTabs.map(([id, label]) => `<button data-p2-dsubtab="${id}" role="tab" aria-selected="${id === activeDSub}" class="seg-tab">${label}</button>`).join('')}
+      </div>
+      <span class="mono" style="font-size:10.5px;color:${TEAL};font-weight:700">SOFT POWER ${mySp} · RESILIENCE ${myRes} · SWAYED ${swayed.length}/5</span>
+    </div>
+    ${dBody}`;
 }

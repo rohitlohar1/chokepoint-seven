@@ -38,12 +38,22 @@ export function renderContractSvgArcs(state, draftContract = null, showContracts
   return parts.join('');
 }
 
+const PORT_PIN_OFFSET = {
+  BAL: 'translate(-115%, -130%)',
+  ROT: 'translate(-112%, -135%)',
+  PSA: 'translate(-124%, 24%)',
+  FUJ: 'translate(18%, -155%)',
+  SIN: 'translate(-122%, -130%)',
+  KAO: 'translate(18%, 35%)'
+};
+
 export function renderPortMapPins(state, showPorts = true) {
   if (!showPorts) return '';
   const me = state.blocs[state.humanId];
   return PORTS_DEF.map(p => {
     const leftPct = ((p.xy[0] / 1200) * 100).toFixed(2);
     const topPct = ((p.xy[1] / 578) * 100).toFixed(2);
+    const shift = PORT_PIN_OFFSET[p.id] || 'translate(-50%, -130%)';
     const isHome = p.id === me.homePortId;
     const myPort = isHome ? state.ports?.[state.humanId] : null;
     const badges = [];
@@ -62,7 +72,7 @@ export function renderPortMapPins(state, showPorts = true) {
     }
     const routeCount = (state.contracts || []).filter(c => c.ownerId === state.humanId && (c.originId === p.id || c.destId === p.id)).length;
     return `
-      <button data-pick-port="${p.id}" data-home="${isHome}" class="p1-port-pin" title="${escapeHTML(p.name)} (${escapeHTML(p.region)})" style="left:${leftPct}%;top:${topPct}%">
+      <button data-pick-port="${p.id}" data-home="${isHome}" class="p1-port-pin" title="${escapeHTML(p.name)} (${escapeHTML(p.region)})" style="left:${leftPct}%;top:${topPct}%;transform:${shift}">
         <span class="p1-port-dot" aria-hidden="true"></span>
         <span>${p.id}</span>
         ${routeCount > 0 ? `<span class="p1-port-badge" style="color:${TEAL}">${routeCount}R</span>` : ''}
