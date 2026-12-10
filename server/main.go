@@ -36,6 +36,10 @@ type Envelope struct {
 	Submission        json.RawMessage   `json:"submission"`
 	StateHash         string            `json:"stateHash"`
 	Since             int               `json:"since"`
+	DisplayName       string            `json:"displayName"`
+	Message           string            `json:"message"`
+	MessageID         string            `json:"messageId"`
+	ChatSince         int64             `json:"chatSince"`
 }
 type Submission struct {
 	Purge        bool     `json:"purge,omitempty"`
@@ -50,13 +54,21 @@ type Submission struct {
 	Vote         string   `json:"vote,omitempty"`
 }
 type Seat struct {
-	ID        string            `json:"playerId"`
-	UserID    string            `json:"userId"`
-	NationID  string            `json:"nationId"`
-	Token     string            `json:"token"`
-	SessionID string            `json:"sessionId"`
-	SeenUntil time.Time         `json:"seenUntil"`
-	Cabinet   map[string]string `json:"cabinet"`
+	ID            string            `json:"playerId"`
+	UserID        string            `json:"userId"`
+	NationID      string            `json:"nationId"`
+	Token         string            `json:"token"`
+	SessionID     string            `json:"sessionId"`
+	SeenUntil     time.Time         `json:"seenUntil"`
+	Cabinet       map[string]string `json:"cabinet"`
+	DisplayName   string            `json:"displayName,omitempty"`
+	Presence      string            `json:"presence,omitempty"`
+	NameUpdatedAt time.Time         `json:"nameUpdatedAt,omitempty"`
+	ChatWindow    time.Time         `json:"chatWindow,omitempty"`
+	ChatCount     int               `json:"chatCount,omitempty"`
+	LastChatAt    time.Time         `json:"lastChatAt,omitempty"`
+	LastChatID    string            `json:"lastChatId,omitempty"`
+	LastChatText  string            `json:"lastChatText,omitempty"`
 }
 type Entry struct {
 	Turn        int                        `json:"turn"`
@@ -80,6 +92,8 @@ type Room struct {
 	Deadline   time.Time                  `json:"deadline"`
 	Hashes     map[string]string          `json:"hashes"`
 	Desync     bool                       `json:"desync"`
+	Messages   []RoomMessage              `json:"messages,omitempty"`
+	MessageSeq int64                      `json:"messageSeq,omitempty"`
 }
 type storedRoom struct {
 	Revision int64 `json:"revision"`
@@ -130,7 +144,7 @@ func seatFor(r *Room, m Envelope, userID string) (*Seat, error) {
 func roomState(r *Room, now time.Time) map[string]any {
 	players := []map[string]any{}
 	for _, p := range r.Players {
-		players = append(players, map[string]any{"playerId": p.ID, "nationId": p.NationID, "cabinet": p.Cabinet, "connected": now.Before(p.SeenUntil), "submitted": r.Pending[p.NationID] != nil})
+		players = append(players, map[string]any{"playerId": p.ID, "nationId": p.NationID, "displayName": seatName(p), "cabinet": p.Cabinet, "connected": now.Before(p.SeenUntil), "submitted": r.Pending[p.NationID] != nil})
 	}
 	var deadline int64
 	if !r.Deadline.IsZero() {
@@ -180,7 +194,10 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 			return nil, nil, reject(403, "Saved seat belongs to another nation")
 		}
 		p.SessionID = m.SessionID
-		p.SeenUntil = now.Add(75 * time.Second)
+		if err := updateName(r, p, m.DisplayName, now); err != nil {
+			return nil, nil, err
+		}
+		markPresent(r, p, now)
 		return r, p, nil
 	}
 	rules := m.Rules
@@ -192,7 +209,10 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 		for _, p := range r.Players {
 			if p.UserID == userID && p.NationID == m.PreferredNationID {
 				p.SessionID = m.SessionID
-				p.SeenUntil = now.Add(75 * time.Second)
+				if err := updateName(r, p, m.DisplayName, now); err != nil {
+					return nil, nil, err
+				}
+				markPresent(r, p, now)
 				return r, p, nil
 			}
 		}
@@ -221,7 +241,14 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 		}
 	}
 	p := &Seat{ID: "p_" + newToken()[:16], UserID: userID, NationID: m.PreferredNationID, Token: newToken(), SessionID: m.SessionID, SeenUntil: now.Add(75 * time.Second), Cabinet: m.Cabinet}
+	name, err := availableName(r, p, m.DisplayName)
+	if err != nil {
+		return nil, nil, err
+	}
+	p.DisplayName = name
+	p.Presence = "online"
 	r.Players = append(r.Players, p)
+	appendRoomMessage(r, p, "join", "", "", now)
 	if r.HostID == "" {
 		r.HostID = p.ID
 	}
@@ -232,11 +259,25 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 	case "SYNC_ROOM":
 		return false, false, nil
 	case "HEARTBEAT":
-		p.SeenUntil = now.Add(75 * time.Second)
-		return true, false, nil
+		returned := markPresent(r, p, now)
+		return true, returned, nil
 	case "LEAVE_ROOM":
+		if p.Presence != "offline" {
+			appendRoomMessage(r, p, "leave", "", "", now)
+		}
 		p.SeenUntil = time.Time{}
+		p.Presence = "offline"
 		return true, true, nil
+	case "RENAME_PLAYER":
+		if m.DisplayName == "" {
+			return false, false, reject(400, "Enter a name with 2–24 characters")
+		}
+		if err := updateName(r, p, m.DisplayName, now); err != nil {
+			return false, false, err
+		}
+		return true, true, nil
+	case "SEND_CHAT":
+		return sendChat(r, p, m, now)
 	case "START_GAME":
 		if r.Status != "WAITING" || p.ID != r.HostID || len(r.Players) < 2 {
 			return false, false, reject(400, "Only the host can start a room with at least two players")
@@ -300,7 +341,7 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 	if m.Type != "JOIN_ROOM" && len(m.Rules) > 0 {
 		return nil, reject(400, "Rules belong only in the join request")
 	}
-	if m.Since < 0 || m.Since > 17 {
+	if m.Since < 0 || m.Since > 17 || m.ChatSince < 0 {
 		return nil, reject(400, "Invalid history cursor")
 	}
 	for attempt := 0; attempt < 8; attempt++ {
@@ -332,6 +373,10 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 		}
 		var p *Seat
 		changed, notify := false, false
+		presenceChanged := false
+		if r != nil {
+			presenceChanged = reconcilePresence(r, now)
+		}
 		if m.Type == "JOIN_ROOM" {
 			if r != nil {
 				r.Rules, err = s.store.rules(ctx, r.ID)
@@ -359,6 +404,8 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 		if err != nil {
 			return nil, err
 		}
+		changed = changed || presenceChanged
+		notify = notify || presenceChanged
 		if changed {
 			creator := ""
 			if revision == 0 {
@@ -376,7 +423,13 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 		if m.Since > len(r.History) {
 			return nil, reject(409, "Replay cursor is ahead of the room; reconnect")
 		}
-		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync}
+		chat := []RoomMessage{}
+		for _, message := range r.Messages {
+			if message.Sequence > m.ChatSince {
+				chat = append(chat, message)
+			}
+		}
+		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync, "chat": chat, "chatCursor": r.MessageSeq}
 		if m.Type == "JOIN_ROOM" {
 			response["type"] = "WELCOME"
 			response["token"] = p.Token

@@ -7,7 +7,7 @@ const cadenceLabel = value => ({ MANUAL: 'No timer', '2M': '2 minutes / turn', '
 export function relayReadiness(room, playerId, status) {
   const isHost = room.hostId === playerId;
   const host = room.players.find(p => p.playerId === room.hostId);
-  const hostName = BLOC_MAP[host?.nationId]?.name || 'the host';
+  const hostName = host?.displayName || BLOC_MAP[host?.nationId]?.name || 'the host';
   const connected = room.players.filter(p => p.connected).length;
   if (status !== 'CONNECTED') return { isHost, canStart: false, title: 'Connection interrupted', note: 'Reconnect to the room before the match can begin.' };
   if (!isHost) return { isHost, canStart: false, title: 'Waiting for the host', note: `${hostName} starts the match.${host?.connected ? ' Your seat is ready.' : ' The host is currently offline.'}` };
@@ -16,11 +16,12 @@ export function relayReadiness(room, playerId, status) {
   return { isHost, canStart: room.status === 'WAITING', title: 'All capitals connected', note: 'Ready when you are. Starting locks the roster for this match.' };
 }
 
-function header(status, label = 'STEP 03 / 03 · RELAY ROOM') {
+function header(status, label = 'STEP 03 / 03 · RELAY ROOM', social = false) {
   return `<header class="relay-header">
     <button data-act="home" class="relay-brand" aria-label="Chokepoint home">CHOKEPOINT</button>
     <span class="relay-step mono">${label}</span>
     <div class="relay-header-actions">
+      ${social ? '<button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>' : ''}
       <span class="relay-connection mono" data-connection="${connectionLabel(status)}" role="status"><i aria-hidden="true"></i><span id="room-connection">${connectionLabel(status)}</span></span>
       <button data-act="home" class="relay-leave mono">LEAVE ROOM <span aria-hidden="true">↗</span></button>
     </div>
@@ -40,7 +41,7 @@ function seatCard(player, index, room, playerId) {
   const bloc = BLOC_MAP[player.nationId];
   return `<li class="relay-seat ${player.playerId === playerId ? 'relay-seat-you' : ''}">
     <div class="relay-seat-top mono"><span>CAPITAL 0${index + 1}</span><div class="relay-seat-tags">${player.playerId === room.hostId ? '<span>HOST</span>' : ''}${player.playerId === playerId ? '<span class="relay-you-tag">YOU</span>' : ''}</div></div>
-    <div class="relay-seat-identity"><span class="relay-seat-flag" style="background:${bloc?.flag || '#27304a'}" aria-hidden="true"></span><div><span class="relay-seat-home mono">${escapeHTML(bloc?.home || 'HOME WATERS')}</span><h3>${escapeHTML(bloc?.name || player.nationId)}</h3></div></div>
+    <div class="relay-seat-identity"><span class="relay-seat-flag" style="background:${bloc?.flag || '#27304a'}" aria-hidden="true"></span><div><span class="relay-seat-home mono">${escapeHTML(bloc?.home || 'HOME WATERS')}</span><h3>${escapeHTML(player.displayName || 'Captain ' + player.nationId)}</h3><p class="relay-player-country">${escapeHTML(bloc?.name || player.nationId)}</p></div></div>
     <div class="relay-seat-bottom"><span class="relay-seat-status mono" data-online="${!!player.connected}"><i aria-hidden="true"></i>${player.connected ? 'CONNECTED' : 'RECONNECTING'}</span><span class="relay-passive">${escapeHTML(bloc?.passive || '')}</span></div>
   </li>`;
 }
@@ -59,7 +60,7 @@ export function relayRoomView(room, { playerId, status, starting = false, error 
   const me = room.players.find(p => p.playerId === playerId);
   const online = room.players.filter(p => p.connected).length;
   return `<div class="relay-page">
-    ${header(status)}
+    ${header(status, undefined, true)}
     <div class="relay-layout">
       <main class="relay-main">
         <div class="relay-hero">${mapBackdrop()}

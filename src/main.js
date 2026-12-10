@@ -1,5 +1,7 @@
 import './styles/resolution.css';
 import './styles/relay.css';
+import './styles/social.css';
+import {RoomHub, playerName, friendStandings, turnStandingsView} from './ui/room-hub.js';
 import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
 import { createStorage, MAX_SAVE_BYTES } from "./game/storage.js";
 import { RelayClient } from "./net/relay.js";
@@ -46,7 +48,7 @@ const UI = {
   lobbyIdx: 6, lobbyStep: 'BLOC', activeMinistryTab: 'treasury', resTab: 'BRIEFING',
   cabinetDraft: { treasury: 'TR_VOGEL', defense: 'DF_VANCE', intel: 'IN_MORO', foreign: 'FA_OKAFOR' },
   difficulty: 'Standard', mode: 'SOLO', seedInput: String(crypto.getRandomValues(new Uint32Array(1))[0] || 20261208),
-  roomCode: newRelayRoomCode(), cadence: '24H', savedMeta: null, state: null, showTour: false,
+  roomCode: newRelayRoomCode(), displayName:'', cadence: '24H', savedMeta: null, state: null, showTour: false,
   cableOptKey: 'B', pickedOrders: ['pact', 'escort'], selectedStrait: 'malacca', selectedRival: 'EAR',
   redPhonePick: null, ult: true, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1
 };
@@ -55,6 +57,35 @@ const $ = (id) => document.getElementById(id);
 let MOUNTED_SCREEN = '', RADAR_CUR = [...BLOCS_DEF[6].radar], RADAR_RAF = null, TOAST_T = null;
 
 let relay=null, relayRoomMarkup='';
+let relayToastQueue=[],relayToastTimer=null;
+function queueRelayToast(message) {
+  if(!message)return;
+  relayToastQueue.push(message);relayToastQueue=relayToastQueue.slice(-5);
+  if(relayToastTimer)return;
+  const next=()=>{const text=relayToastQueue.shift();if(!text){relayToastTimer=null;return;}showToast(text);relayToastTimer=setTimeout(next,2900);};next();
+}
+const roomHub=new RoomHub({
+  async onSend(message,messageId) {
+    if(!await relay?.send({type:'SEND_CHAT',message,messageId}))throw new Error(UI.relayError||'Message not confirmed. Your draft is saved.');
+    return true;
+  },
+  async onRename(displayName) {
+    const accepted=await relay?.send({type:'RENAME_PLAYER',displayName});
+    if(accepted){UI.displayName=UI.room?.players.find(p=>p.playerId===UI.playerId)?.displayName||displayName;try{localStorage.setItem('chokepoint-display-name',UI.displayName);}catch{}}
+    if(!accepted)throw new Error(UI.relayError||'Reconnect before changing your room name.');
+    return true;
+  },
+  onNotice:queueRelayToast
+});
+function syncRelaySocial() {
+  if(!UI.room)return;
+  roomHub.setRoom(UI.room,UI.playerId,UI.matchState);roomHub.setStatus(UI.relayStatus);
+  document.querySelectorAll('[data-relay-player-name]').forEach(label=>{const player=UI.room.players.find(p=>p.nationId===label.dataset.relayPlayerName);label.textContent=player?playerName(player):'AI';});
+  document.querySelectorAll('[data-map-cap]').forEach(pin=>{const player=UI.room.players.find(p=>p.nationId===pin.dataset.mapCap),bloc=BLOC_MAP[pin.dataset.mapCap];if(bloc)pin.title=`${bloc.name} · ${player?playerName(player):'AI'} (${bloc.passive})`;});
+  const dossier=$('app').querySelector('.resolution-dossier');
+  if(dossier&&UI.matchState?.lastResolution){let summary=$('relay-turn-summary');if(!summary){summary=document.createElement('section');summary.id='relay-turn-summary';summary.className='social-turn-summary';summary.setAttribute('aria-label','Friend standings after this turn');dossier.prepend(summary);}const html=turnStandingsView(UI.room,UI.matchState);if(summary.innerHTML!==html)summary.innerHTML=html;}
+  roomHub.refreshTriggers();
+}
 function newRelayRoomCode() {
   return 'ROOM-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
 }
@@ -80,6 +111,7 @@ function showRelayRoom() {
     relayRoomMarkup=markup;
   }
   MOUNTED_SCREEN='RELAY_ROOM';
+  syncRelaySocial();
 }
 function showRelayConnection(recovery=false) {
   MOUNTED_SCREEN=recovery?'RELAY_RECOVERY':'RELAY_CONNECTING';
@@ -96,18 +128,21 @@ function connectRoom() {
   const nationId=BLOCS_DEF[UI.lobbyIdx].id;
   if(!/^[A-Z0-9-]{1,40}$/.test(UI.roomCode))throw new Error('Use 1–40 letters, numbers, or hyphens for the room code');
   UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;UI.relayError='';UI.relayStarting=false;
+  if(roomHub.room?.roomId!==UI.roomCode)roomHub.reset();
   const key='chokepoint-seat:'+UI.roomCode+':'+nationId;
   let token='';try{token=localStorage.getItem(key)||'';}catch{}
   relay?.disconnect();
   relay=new RelayClient({
     supabaseURL:import.meta.env.VITE_SUPABASE_URL,supabaseKey:import.meta.env.VITE_SUPABASE_ANON_KEY,captchaSiteKey:import.meta.env.VITE_TURNSTILE_SITE_KEY,
-    onStatus(status){UI.relayStatus=status;if(status==='CONNECTED')UI.relayError='';if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();syncRelayControls();},
+    onStatus(status){UI.relayStatus=status;roomHub.setStatus(status);if(status==='CONNECTED')UI.relayError='';if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();syncRelayControls();},
     onError(message){UI.relayError=message;showToast(message);if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();},
     onMessage(msg){
       if(msg.type==='WELCOME') {
         UI.matchState=null;
-        try{localStorage.setItem(key,msg.token);localStorage.setItem('chokepoint-last-room',JSON.stringify({roomCode:UI.roomCode,nationId,seed:msg.room.seed,difficulty:msg.room.difficulty,cadence:msg.room.cadence}));}catch{showToast('Reconnect credentials could not be saved; keep this tab open');}
+        UI.displayName=msg.room.players.find(p=>p.playerId===msg.playerId)?.displayName||UI.displayName;
+        try{localStorage.setItem('chokepoint-display-name',UI.displayName);localStorage.setItem(key,msg.token);localStorage.setItem('chokepoint-last-room',JSON.stringify({roomCode:UI.roomCode,nationId,seed:msg.room.seed,difficulty:msg.room.difficulty,cadence:msg.room.cadence}));}catch{showToast('Reconnect credentials could not be saved; keep this tab open');}
         applyExternalData(msg.rules);UI.playerId=msg.playerId;UI.room=msg.room;
+        roomHub.setRoom(msg.room,msg.playerId,null);roomHub.addMessages(msg.chat||[],{initial:true});
         if(msg.room.status!=='WAITING') {
           initialiseRoomMatch(msg.room);for(const entry of msg.history)applyEntry(entry);
           if(UI.matchState.phase==='RESOLUTION'&&msg.room.phase==='ORDERS'&&msg.room.currentTurn>UI.matchState.turn)UI.matchState=Engine.beginMatchTurn(UI.matchState);
@@ -118,17 +153,20 @@ function connectRoom() {
         UI.room=msg;
         if(msg.status==='WAITING'){showRelayRoom();return;}
         if(!UI.matchState){initialiseRoomMatch(msg);setPlayerView(nationId);render();}
-        UI.relayLocked=msg.players.find(p=>p.nationId===nationId)?.submitted||false;syncRelayControls();
+        UI.relayLocked=msg.players.find(p=>p.nationId===nationId)?.submitted||false;syncRelayControls();syncRelaySocial();
       }else if(msg.type==='TURN_READY') {
         applyEntry(msg.entry);setPlayerView(nationId);UI.relayLocked=false;UI.resTierIdx=0;UI.resTab='BRIEFING';render();
+        if(msg.entry.phase==='ORDERS'){const leaders=friendStandings(UI.room,UI.matchState).filter(p=>p.rank===1);queueRelayToast(`Turn ${msg.entry.turn}: ${leaders.map(p=>p.name).join(' & ')} ${leaders.length>1?'share the crown':'leads the friends’ table'}. ${Math.round(leaders[0]?.power||0)} power.`);}
         relay.send({type:'HASH_ACK',turn:msg.entry.turn,phase:msg.entry.phase,nationId,stateHash:Engine.computeStateHash(UI.matchState)});
+      }else if(msg.type==='ROOM_CHAT') {
+        roomHub.addMessages(msg.messages);
       }else if(msg.type==='DESYNC_ALERT') {
         showToast(msg.message);relay.disconnect();showRelayRecovery();
       }
     }
   });
   UI.relayStatus='CONNECTING';showRelayConnection();
-  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
+  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
 }
 function showRelayRecovery() {
   showRelayConnection(true);
@@ -142,8 +180,10 @@ function syncRelayControls() {
   }
   const header=$('app').querySelector('header');if(!header)return;
   let status=$('relay-status');if(!status){status=document.createElement('div');status.id='relay-status';status.className='relay-match-status mono';status.setAttribute('role','status');header.insertAdjacentElement('afterend',status);}
-  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.players.filter(p=>p.submitted).length||0} / ${room?.players.length||0} ORDERS LOCKED</span>`;
+  const waiting=(room?.players||[]).filter(p=>!p.submitted).map(playerName);
+  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.phase==='VOTE'?'SUMMIT':'TURN '+(room?.currentTurn||1)} · ${room?.players.filter(p=>p.submitted).length||0} / ${room?.players.length||0} LOCKED${room?.status==='ACTIVE'&&waiting.length?' · WAITING ON '+escapeHTML(waiting.join(', ')):''}</span><button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>`;
   if(status.innerHTML!==markup)status.innerHTML=markup;
+  roomHub.refreshTriggers();
 }
 function handover(id,stage) {
   UI.handover={id,stage};UI.state=null;MOUNTED_SCREEN='HANDOVER';
@@ -251,6 +291,7 @@ function mountSelectShell() {
           <div>
             <div class="mono" style="padding:12px 16px;border:1px solid #2FD6B5;background:#0C111F;font-size:11px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <div class="relay-name-field"><label for="relay-name">YOUR NAME</label><input id="relay-name" value="${escapeHTML(UI.displayName)}" minlength="2" maxlength="48" autocomplete="nickname" placeholder="e.g. Rohit" /></div>
                 <span style="color:#2FD6B5;font-weight:600">RELAY ROOM</span>
                 <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:146px;height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:12px" />
                 <button data-act="new-relay-code" class="relay-new-code mono">NEW ROOM ↻</button>
@@ -702,7 +743,7 @@ function mountTableShell() {
               <button data-pick-rival="${b.id}" data-you="${you}" class="standing-row" style="background:${you ? BONE : 'transparent'};color:${you ? '#070A12' : BONE}">
                 <span class="mono" style="width:16px;font-size:11px">${i + 1}</span>
                 <span aria-hidden="true" style="width:20px;height:14px;flex:none;background:${b.flag}"></span>
-                <span style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${you ? 'You · ' + b.code : b.name}</span>
+                <span style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${you ? 'You · ' + b.code : b.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${b.id}"></span>`:''}</span>
                 <span class="mono" style="font-size:13px;font-weight:600">${b.power}</span>
               </button>`;
           }).join('')}
@@ -1098,7 +1139,7 @@ function mountResolutionShell() {
               ${rivals.map(r=>`
                 <article class="resolution-rival-card">
                   <span class="resolution-rival-flag" style="background:${r.flag}" aria-hidden="true"></span>
-                  <div><div class="resolution-rival-heading"><strong>${r.name}</strong><span class="mono" style="color:${r.tagCol}">${r.tag}</span></div><p>${r.summary}</p></div>
+                  <div><div class="resolution-rival-heading"><strong>${r.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${r.id}"></span>`:''}</strong><span class="mono" style="color:${r.tagCol}">${r.tag}</span></div><p>${r.summary}</p></div>
                 </article>`).join('')}
             </div>
             <div id="rtab-CAUSAL" class="resolution-causal-panel" role="tabpanel" aria-labelledby="res-tab-CAUSAL" style="display:none">
@@ -1464,7 +1505,8 @@ document.body.addEventListener('click', (e) => {
 
   try {
   switch (d.act) {
-    case 'home': Sound.click(); relay?.disconnect();relay=null;$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
+    case 'home': Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
+    case 'toggle-room-hub':if(!roomHub.open&&relay?.ready)relay.sync();roomHub.toggle();break;
     case 'reconnect-room':connectRoom();break;
     case 'new-relay-code':UI.roomCode=newRelayRoomCode();$('relay-room').value=UI.roomCode;showToast('New room code ready. Share the invite to gather your players.');break;
     case 'create-relay-room': {
@@ -1483,7 +1525,10 @@ document.body.addEventListener('click', (e) => {
       break;
     }
     case 'accept-handover': {const h=UI.handover;if(!h)break;UI.handover=null;setPlayerView(h.id);if(h.stage==='VOTE')UI.state.phase='SUMMIT';render();break;}
-    case 'go-cabinet': Sound.confirm(); UI.lobbyStep = 'CABINET'; render(); break;
+    case 'go-cabinet': {
+      if(UI.mode==='RELAY'){UI.displayName=UI.displayName.trim().replace(/\s+/g,' ');if(Array.from(UI.displayName).length<2||Array.from(UI.displayName).length>24||/[\p{Cc}\p{Cf}]/u.test(UI.displayName)){$('relay-name')?.focus();throw new Error('Add your room name first: 2–24 characters.');}try{localStorage.setItem('chokepoint-display-name',UI.displayName);}catch{}}
+      Sound.confirm(); UI.lobbyStep = 'CABINET'; render(); break;
+    }
     case 'back-bloc': Sound.click(); UI.lobbyStep = 'BLOC'; render(); break;
     case 'rand-cabinet':
       Sound.click();
@@ -1554,6 +1599,7 @@ document.body.addEventListener('click', (e) => {
 $('app').addEventListener('input', (e) => {
   const id = e.target.id;
   if (id === 'input-seed') UI.seedInput = e.target.value;
+  else if (id === 'relay-name') UI.displayName=e.target.value;
   else if (id === 'relay-room') UI.roomCode = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,40);
   else if (id === 'scrub') { UI.debriefTurn = Number(e.target.value); patchDebriefScreen(); }
 });
@@ -1607,6 +1653,7 @@ function render() {
     pair[1]();
   }
   syncRelayControls();
+  if(UI.room)syncRelaySocial();
 }
 
 function repairCabinetDraft(){
@@ -1614,6 +1661,7 @@ function repairCabinetDraft(){
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
+  try{UI.displayName=localStorage.getItem('chokepoint-display-name')||'';}catch{}
   const roomParam=new URLSearchParams(location.search).get('room');if(roomParam&&/^[A-Z0-9-]{1,40}$/.test(roomParam)){UI.roomCode=roomParam;UI.mode='RELAY';}
   try {
     const resp = await fetch('./chokepoint-data.json', { cache: 'no-store',signal:AbortSignal.timeout(3000) });

@@ -15,6 +15,7 @@ export class RelayClient {
     Object.assign(this,{onMessage,onStatus,onError,fetcher,timers,sessionId,captchaSiteKey});
     this.supabase=supabase||supabaseClient(supabaseURL,supabaseKey);
     this.generation=0;this.stopped=true;this.queue=Promise.resolve();
+    this.leaveOnPageHide=()=>this.leaveRoom();
   }
   connect(url,join) {
     this.disconnect();
@@ -23,7 +24,8 @@ export class RelayClient {
     if(base.protocol!=='https:'&&!['localhost','127.0.0.1','[::1]'].includes(base.hostname))throw new Error('Secure relay required');
     this.url=new URL('/room',base).href;
     this.join={...join};this.session=this.sessionId();this.stopped=false;
-    this.historyLength=0;this.revision=0;this.retries=0;this.ready=false;this.welcomed=false;
+    this.historyLength=0;this.chatCursor=0;this.revision=0;this.retries=0;this.ready=false;this.welcomed=false;this.leaveSent=false;
+    globalThis.addEventListener?.('pagehide',this.leaveOnPageHide);
     this.controller=new AbortController();this.queue=Promise.resolve();
     const generation=this.generation;
     this.onStatus('CONNECTING');
@@ -62,13 +64,14 @@ export class RelayClient {
     this.userToken=data.session.access_token;
     const response=await this.fetcher(this.url,{
       method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.userToken}`},
-      body:JSON.stringify({roomId:this.join.roomId,token:this.join.token||'',sessionId:this.session,since:this.historyLength,...message}),
+      body:JSON.stringify({roomId:this.join.roomId,token:this.join.token||'',sessionId:this.session,since:this.historyLength,chatSince:this.chatCursor,...message}),
       signal:AbortSignal.any([this.controller.signal,AbortSignal.timeout(20000)]),
     });
     if(!this.active(generation))return null;
     let result;
     try{result=await response.json();}catch{throw new Error('Relay returned an invalid response');}
     if(!response.ok)throw Object.assign(new Error(result.message||'Relay rejected the request'),{status:response.status,code:result.code});
+    this.leaveSent=false;
     return result;
   }
   async emit(message) {
@@ -79,6 +82,7 @@ export class RelayClient {
     if(!result||!this.active(generation))return;
     if(result.type!=='WELCOME'||typeof result.token!=='string'||!Array.isArray(result.history)||!result.room)throw new Error('Relay replay is incomplete');
     this.join.token=result.token;this.historyLength=result.history.length;this.revision=result.revision;
+    this.chatCursor=result.chatCursor??0;
     this.ready=true;this.retries=0;this.onStatus('CONNECTED');
     await this.emit(result);
     this.welcomed=true;
@@ -94,6 +98,11 @@ export class RelayClient {
       this.historyLength++;
       await this.emit({type:'TURN_READY',entry});
     }
+    const chat=result.chat??[], cursor=result.chatCursor??this.chatCursor;
+    if(!Array.isArray(chat)||!Number.isSafeInteger(cursor)||cursor<this.chatCursor||chat.some(m=>!Number.isSafeInteger(m.sequence)||m.sequence>cursor))throw new Error('Room chat history is incomplete; reconnect.');
+    const fresh=chat.filter(m=>m.sequence>this.chatCursor);
+    if(fresh.length)await this.emit({type:'ROOM_CHAT',messages:fresh});
+    this.chatCursor=cursor;
     this.revision=result.revision;
     if(this.active(generation)) {
       await this.emit(result.room);
@@ -110,7 +119,17 @@ export class RelayClient {
   send(message) {
     if(this.stopped||!this.ready)throw new Error('Relay is disconnected. Reconnect before locking orders.');
     const generation=this.generation;
-    return this.enqueue(async()=>this.receive(await this.request(message,generation),generation),generation);
+    let accepted=false;
+    return this.enqueue(async()=>{
+      try {
+        const result=await this.request(message,generation);
+        if(!this.active(generation))return;
+        await this.receive(result,generation);accepted=true;
+      } catch(error) {
+        if(['SEND_CHAT','RENAME_PLAYER'].includes(message.type)&&[400,409,429].includes(error.status)){this.onError(error.message);return;}
+        throw error;
+      }
+    },generation).then(()=>accepted);
   }
   scheduleHeartbeat(generation) {
     this.timers.clearTimeout(this.heartbeat);
@@ -145,11 +164,16 @@ export class RelayClient {
       },generation);
     },error.status===429?60000:Math.min(15000,500*2**Math.min(this.retries++,5)));
   }
-  disconnect() {
-    if(!this.stopped&&this.ready&&this.userToken&&this.join?.token) {
+  leaveRoom() {
+    if(!this.stopped&&this.ready&&this.userToken&&this.join?.token&&!this.leaveSent) {
+      this.leaveSent=true;
       // Best effort presence update; leases also expire after a closed browser.
       Promise.resolve(this.fetcher(this.url,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${this.userToken}`},body:JSON.stringify({type:'LEAVE_ROOM',roomId:this.join.roomId,token:this.join.token,sessionId:this.session}),keepalive:true})).catch(()=>{});
     }
+  }
+  disconnect() {
+    this.leaveRoom();
+    globalThis.removeEventListener?.('pagehide',this.leaveOnPageHide);
     this.stopped=true;this.ready=false;this.generation++;this.refreshQueued=false;
     this.controller?.abort();this.timers.clearTimeout(this.retry);this.timers.clearTimeout(this.heartbeat);
     if(this.channel)Promise.resolve(this.supabase.removeChannel(this.channel)).catch(()=>{});

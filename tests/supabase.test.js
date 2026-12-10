@@ -50,6 +50,15 @@ it('allows members to see revisions while hiding other rooms, tokens and pending
   await expect(db.exec('update public.relay_updates set revision=999')).rejects.toThrow(/permission denied/);
  }finally{await db.exec('reset role');}
 });
+it('persists names and bounded chat in private room JSON without exposing message text in notifications',async()=>{
+ const value={...state(),messageSeq:1,messages:[{sequence:1,playerId:'p1',name:'Rohit',kind:'chat',text:'friends-only message'}],players:[{...state().players[0],displayName:'Rohit'}]};
+ expect(await commit('TEST',0,value)).toBe(true);
+ const saved=(await db.query('select state from public.relay_rooms')).rows[0].state;
+ expect(saved.players[0].displayName).toBe('Rohit');expect(saved.messages[0].text).toBe('friends-only message');
+ expect((await db.query('select * from public.relay_updates')).rows).toEqual([{room_id:'TEST',revision:1}]);
+ expect(await commit('TEST',0,{...value,messages:[]})).toBe(false);
+ expect((await db.query('select state from public.relay_rooms')).rows[0].state.messages).toHaveLength(1);
+});
 it('rejects unauthenticated state reads, notifications and rate-limit RPC calls',async()=>{
  await commit('TEST',0);await db.exec('set role anon');
  try {

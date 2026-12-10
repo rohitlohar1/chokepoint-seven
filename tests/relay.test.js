@@ -66,3 +66,33 @@ it('stops if deterministic replay fails instead of silently skipping a turn',asy
  f.add({turn:1,phase:'ORDERS',submissions:{}});f.c.sync();await f.c.queue;
  expect(f.c.stopped).toBe(true);expect(f.onError).toHaveBeenCalledWith('Replay failed');
 });
+it('receives chat deltas once without replaying a game turn',async()=>{
+ const f=fixture();await connect(f);
+ const response={room:{type:'ROOM_STATE',players:[],status:'WAITING'},history:[],historyFrom:0,revision:2,chat:[{sequence:1,id:'message-id-00001',kind:'chat',text:'hello'}],chatCursor:1};
+ f.fetcher.mockResolvedValueOnce({ok:true,status:200,json:async()=>response});f.c.sync();await f.c.queue;
+ f.fetcher.mockResolvedValueOnce({ok:true,status:200,json:async()=>response});f.c.sync();await f.c.queue;
+ expect(f.last().chatSince).toBe(1);expect(f.c.historyLength).toBe(0);
+ expect(f.onMessage.mock.calls.filter(([m])=>m.type==='ROOM_CHAT')).toHaveLength(1);
+ expect(f.onMessage.mock.calls.filter(([m])=>m.type==='TURN_READY')).toHaveLength(0);f.c.disconnect();
+});
+it('keeps gameplay connected when chat is rate limited or a name is taken',async()=>{
+ const f=fixture();await connect(f);
+ for(const status of [400,409,429]) {
+  f.fetcher.mockResolvedValueOnce({ok:false,status,json:async()=>({message:'Please try a different name or pause'})});
+  expect(await f.c.send({type:'RENAME_PLAYER',displayName:'Rohit'})).toBe(false);
+  expect(f.c.ready).toBe(true);expect(f.c.stopped).toBe(false);
+ }
+ expect(f.timers.pending.some(item=>[500,60000].includes(item.ms))).toBe(false);f.c.disconnect();
+});
+it('announces a closing page once and removes its browser lifecycle listener',async()=>{
+ let closePage;
+ const add=vi.fn((event,callback)=>{if(event==='pagehide')closePage=callback;}),remove=vi.fn();
+ vi.stubGlobal('addEventListener',add);vi.stubGlobal('removeEventListener',remove);
+ const f=fixture();
+ try {
+  await connect(f);closePage();closePage();
+  expect(f.fetcher.mock.calls.filter(([,options])=>JSON.parse(options.body).type==='LEAVE_ROOM')).toHaveLength(1);
+  expect(f.fetcher.mock.calls.at(-1)[1].keepalive).toBe(true);
+  f.c.disconnect();expect(remove).toHaveBeenCalledWith('pagehide',f.c.leaveOnPageHide);
+ } finally {f.c.disconnect();vi.unstubAllGlobals();}
+});
