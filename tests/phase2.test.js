@@ -206,7 +206,7 @@ describe('Phase 2: International megaprojects & specialist careers', () => {
     expect(s.specialists.NAU.cooldown).toBe(2);
 
     // Save/load round-trip preserves Phase 2 state and rejects tampering
-    const env = { version: 13, hash: E.computeStateHash(s), state: s, rules: exportRules() };
+    const env = { version: 14, hash: E.computeStateHash(s), state: s, rules: exportRules() };
     const restored = await parseSave(new Blob([JSON.stringify(env)]));
     expect(restored.state.specialists.NAU.cooldown).toBe(2);
     expect(restored.state.authorities.AUTH_SINGAPORE.standing.NAU).toBeDefined();

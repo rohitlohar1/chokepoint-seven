@@ -220,7 +220,7 @@ describe('Phase 1: Three victory tracks, holding period, tie-break & secondary o
     expect(s.blocs.EUF.stats.influence).toBeGreaterThanOrEqual(beforeInf + 4);
 
     // Save/load round-trip preserves Phase 1 state and rejects corrupted contract
-    const env = { version: 13, hash: E.computeStateHash(s), state: s, rules: exportRules() };
+    const env = { version: 14, hash: E.computeStateHash(s), state: s, rules: exportRules() };
     const parsed = await parseSave(new Blob([JSON.stringify(env)]));
     expect(parsed.state.contracts).toHaveLength(1);
     expect(parsed.state.ports.EUF.upgrades).toEqual(['terminal', 'warehouse']);

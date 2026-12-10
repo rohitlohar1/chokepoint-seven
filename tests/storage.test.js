@@ -1,9 +1,9 @@
 import {it,expect,vi} from 'vitest';
 import {Engine as E} from '../src/game/engine.js';
-import {createStorage,parseSave,validateState,MAX_SAVE_BYTES} from '../src/game/storage.js';
+import {createStorage,parseSave,validateState,MAX_SAVE_BYTES,SAVE_VERSION} from '../src/game/storage.js';
 import {exportRules,applyExternalData} from '../src/game/data.js';
 const state=()=>E.createInitialState(123,'PRC','Standard','SOLO');
-const envelope=s=>({version:13,hash:E.computeStateHash(s),state:s,rules:exportRules()});
+const envelope=s=>({version:SAVE_VERSION,hash:E.computeStateHash(s),state:s,rules:exportRules()});
 it('imports JSON and gzip exports and verifies their integrity',async()=>{
  const s=state(),text=JSON.stringify(envelope(s));
  expect((await parseSave(new Blob([text]))).state.hash).toBe(E.computeStateHash(s));
@@ -16,7 +16,20 @@ it('rejects scripts, attribute injection, malformed state, and unknown versions'
   const s=state();s.blocs.PRC.name=value;await expect(parseSave(new Blob([JSON.stringify(envelope(s))]))).rejects.toThrow('unsafe');
  }
  expect(()=>validateState({phase:'CABLE'})).toThrow();const s=state();s.straits.malacca.status='INVALID';expect(()=>validateState(s)).toThrow();
- await expect(parseSave(new Blob(['{"version":12,"state":{}}']))).rejects.toThrow('version');
+ await expect(parseSave(new Blob(['{"version":13,"state":{}}']))).rejects.toThrow('version');
+});
+it('starts clean for new users with blocked storage or stale v13 autosaves without false error toasts',()=>{
+ const notifyBlocked=vi.fn();
+ const blocked=createStorage({storage:()=>{throw Error('SecurityError')},notify:notifyBlocked});
+ expect(blocked.load()).toBeNull();
+ expect(notifyBlocked).not.toHaveBeenCalled();
+
+ const map=new Map([['chokepoint_v13_autosave','{"version":13,"state":{"legacy":true}}']]);
+ const notifyLegacy=vi.fn();
+ const fresh=createStorage({storage:()=>({getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)}),notify:notifyLegacy});
+ expect(fresh.load()).toBeNull();
+ expect(notifyLegacy).not.toHaveBeenCalled();
+ expect(map.has('chokepoint_v13_autosave')).toBe(false);
 });
 it('limits both compressed inputs and expanded payloads',async()=>{
  await expect(parseSave(new Blob(['x'.repeat(MAX_SAVE_BYTES+1)]))).rejects.toThrow('limit');

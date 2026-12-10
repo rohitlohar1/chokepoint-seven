@@ -11,6 +11,7 @@ import {
 } from './data.js';
 
 export const MAX_SAVE_BYTES = 2 * 1024 * 1024;
+export const SAVE_VERSION = 14;
 export function validateState(input, crisisIds = CRISIS_DECK.map(c=>c.id), ministries=MINISTRIES_DEF, eventIds=BLACK_SWANS.map(e=>e.id)) {
   const bad=()=>{throw new Error('Save is incomplete or incompatible with this version');};
   if(!input||typeof input!=='object'||Array.isArray(input))bad();
@@ -142,7 +143,7 @@ export async function parseSave(file) {
   if(gzip&&typeof DecompressionStream==='undefined')throw new Error('This browser cannot read gzip saves; use a JSON save');
   const text=await readLimited(gzip?file.stream().pipeThrough(new DecompressionStream('gzip')):file.stream());
   const envelope=JSON.parse(text);
-  if(envelope.version!==13||!envelope.state||!envelope.rules)throw new Error('Unsupported save version; expected version 13');
+  if(envelope.version!==SAVE_VERSION||!envelope.state||!envelope.rules)throw new Error(`Unsupported save version; expected version ${SAVE_VERSION}`);
   const rules=validateExternalData(envelope.rules);
   if(envelope.hash!==Engine.computeStateHash(envelope.state))throw new Error('Save integrity check failed');
   const state=validateState(envelope.state,rules.crises.map(c=>c.id),rules.ministries,rules.blackSwans.map(e=>e.id));
@@ -150,24 +151,31 @@ export async function parseSave(file) {
   return {state,rules};
 }
 export function createStorage({storage=()=>localStorage,notify=()=>{},onSaved=()=>{}}={}) {
-  const KEY='chokepoint_v13_autosave';
+  const KEY='chokepoint_v14_autosave';
   return {
     save(state) {
       if(state.mode==='RELAY')return true;
-      try {storage().setItem(KEY,JSON.stringify({version:13,hash:Engine.computeStateHash(state),savedAt:Date.now(),state,rules:exportRules()}));onSaved();return true;}
+      try {storage().setItem(KEY,JSON.stringify({version:SAVE_VERSION,hash:Engine.computeStateHash(state),savedAt:Date.now(),state,rules:exportRules()}));onSaved();return true;}
       catch {notify('Progress is not saved. Browser storage is unavailable or full. Export your game.');return false;}
     },
     load() {
+      let raw=null;
       try {
-        const raw=storage().getItem(KEY);if(!raw)return null;if(raw.length>MAX_SAVE_BYTES)throw Error();
+        const store=storage();
+        try{store.removeItem?.('chokepoint_v13_autosave');}catch{}
+        raw=store.getItem(KEY);
+      }catch {return null;}
+      if(!raw)return null;
+      try {
+        if(raw.length>MAX_SAVE_BYTES)throw Error();
         const e=JSON.parse(raw),rules=validateExternalData(e.rules);
-        if(e.version!==13||e.hash!==Engine.computeStateHash(e.state))throw Error();
+        if(e.version!==SAVE_VERSION||e.hash!==Engine.computeStateHash(e.state))throw Error();
         const state=validateState(e.state,rules.crises.map(c=>c.id),rules.ministries,rules.blackSwans.map(e=>e.id));
         return {state,rules};
       }catch {notify('The autosave could not be read. Import a valid exported save to recover.');return null;}
     },
     async exportGzip(state) {
-      const json=JSON.stringify({version:13,hash:Engine.computeStateHash(state),state,rules:exportRules()});
+      const json=JSON.stringify({version:SAVE_VERSION,hash:Engine.computeStateHash(state),state,rules:exportRules()});
       const gzip=typeof CompressionStream!=='undefined';
       const stream=new Blob([json]).stream();
       const blob=await new Response(gzip?stream.pipeThrough(new CompressionStream('gzip')):stream).blob();

@@ -39,7 +39,7 @@ it('executes custom minister passives, directive effects, modifiers, and protect
  let s=E.createInitialState(77,'PRC','Standard','SOLO');expect(s.cabinet.treasury).toBe('TR_CUSTOM');expect(E.orderCost(s,'PRC','invest')).toBe(3);expect(E.summitWeight(s,'PRC')).toBe(s.blocs.PRC.stats.influence+3);
  s=quiet(E.applyCableChoice(s,'B'));const baseline=E.resolveTurn(s,idle(s)),r=E.resolveTurn(s,idle(s,'treasury'));
  expect(r.blocs.PRC.stats.intel-baseline.blocs.PRC.stats.intel).toBe(7);expect(r.crackedRivals).toHaveLength(3);expect(r.lastResolution.ministryBriefs[0].act).toBe('Reserve released.');
- const save=JSON.stringify({version:13,state:r,rules:exportRules(),hash:E.computeStateHash(r)});
+ const save=JSON.stringify({version:14,state:r,rules:exportRules(),hash:E.computeStateHash(r)});
  applyExternalData(original);const restored=await parseSave(new Blob([save]));expect(restored.state.cabinet.treasury).toBe('TR_CUSTOM');expect(exportRules()).toEqual(original);
  applyExternalData(restored.rules);expect(next(restored.state.phase==='CABLE'?restored.state:E.advanceAfterResolution(restored.state))).toBeDefined();
 });
@@ -70,7 +70,7 @@ it('keeps different custom cabinets deterministic across relay replay and save r
   s=E.resolveMatch(s,Object.fromEntries(roster.map(p=>[p.nationId,{...idle({...s,humanId:p.nationId}),'crisisChoice':turn%2?'B':'C',rivalId:p.nationId==='EAR'?'PRC':'EAR',orders:['invest','pact'],redPhone:turn%3===1?'intel':null}])));validateState(s);
   if([5,10].includes(turn))s=E.resolveMatchVote(s,{PRC:{vote:'AYE'},EAR:{vote:'NAY'}});
  }return s;}
- const a=replay();expect(replay().hash).toBe(a.hash);const saved=await parseSave(new Blob([JSON.stringify({version:13,state:a,rules:original,hash:E.computeStateHash(a)})]));expect(saved.state.hash).toBe(a.hash);
+ const a=replay();expect(replay().hash).toBe(a.hash);const saved=await parseSave(new Blob([JSON.stringify({version:14,state:a,rules:original,hash:E.computeStateHash(a)})]));expect(saved.state.hash).toBe(a.hash);
 });
 it('applies minister conditions and cooldowns, and records bilateral alliances',()=>{
  const rules=safeCabinet(structuredClone(original)),m=rules.ministries[0].chars[0];m.passives=[{text:'Scheduled reserve.',cooldownTurns:2,conditions:{minTreasury:0,turnParity:'ODD'},effects:[{type:'STATS',target:'SELF',deltas:{treasury:2}}]}];applyExternalData(rules);
