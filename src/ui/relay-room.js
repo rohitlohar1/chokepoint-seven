@@ -1,0 +1,102 @@
+import { BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, MAP_SVG_URI } from '../game/data.js';
+
+export const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+export const connectionLabel = status => status === 'CONNECTED' ? 'CONNECTED' : status === 'CONNECTING' ? 'CONNECTING' : 'DISCONNECTED';
+const cadenceLabel = value => ({ MANUAL: 'No timer', '2M': '2 minutes / turn', '1H': '1 hour / turn', '24H': '24 hours / turn' }[value] || value);
+
+export function relayReadiness(room, playerId, status) {
+  const isHost = room.hostId === playerId;
+  const host = room.players.find(p => p.playerId === room.hostId);
+  const hostName = BLOC_MAP[host?.nationId]?.name || 'the host';
+  const connected = room.players.filter(p => p.connected).length;
+  if (status !== 'CONNECTED') return { isHost, canStart: false, title: 'Connection interrupted', note: 'Reconnect to the room before the match can begin.' };
+  if (!isHost) return { isHost, canStart: false, title: 'Waiting for the host', note: `${hostName} starts the match.${host?.connected ? ' Your seat is ready.' : ' The host is currently offline.'}` };
+  if (room.players.length < 2) return { isHost, canStart: false, title: 'Invite another player', note: 'At least two players must join before you can start. Share your room’s invite link.' };
+  if (connected < room.players.length) return { isHost, canStart: false, title: 'Waiting for players to reconnect', note: `${room.players.length - connected} ${room.players.length - connected === 1 ? 'player is' : 'players are'} offline. Every joined player must be connected to start.` };
+  return { isHost, canStart: room.status === 'WAITING', title: 'All capitals connected', note: 'Ready when you are. Starting locks the roster for this match.' };
+}
+
+function header(status, label = 'STEP 03 / 03 · RELAY ROOM') {
+  return `<header class="relay-header">
+    <button data-act="home" class="relay-brand" aria-label="Chokepoint home">CHOKEPOINT</button>
+    <span class="relay-step mono">${label}</span>
+    <div class="relay-header-actions">
+      <span class="relay-connection mono" data-connection="${connectionLabel(status)}" role="status"><i aria-hidden="true"></i><span id="room-connection">${connectionLabel(status)}</span></span>
+      <button data-act="home" class="relay-leave mono">LEAVE ROOM <span aria-hidden="true">↗</span></button>
+    </div>
+  </header>`;
+}
+
+function mapBackdrop() {
+  return `<div class="relay-world" aria-hidden="true"><img src="${MAP_SVG_URI}" alt=""/><span></span></div>`;
+}
+
+function seatCard(player, index, room, playerId) {
+  if (!player) return `<li class="relay-seat relay-seat-empty">
+    <div class="relay-seat-top mono"><span>CAPITAL 0${index + 1}</span><span class="relay-empty-mark" aria-hidden="true">+</span></div>
+    <div class="relay-empty-copy"><h3>Open seat</h3><p>Another capital. Another agenda.</p></div>
+    <span class="relay-seat-status mono">AWAITING A PLAYER</span>
+  </li>`;
+  const bloc = BLOC_MAP[player.nationId];
+  return `<li class="relay-seat ${player.playerId === playerId ? 'relay-seat-you' : ''}">
+    <div class="relay-seat-top mono"><span>CAPITAL 0${index + 1}</span><div class="relay-seat-tags">${player.playerId === room.hostId ? '<span>HOST</span>' : ''}${player.playerId === playerId ? '<span class="relay-you-tag">YOU</span>' : ''}</div></div>
+    <div class="relay-seat-identity"><span class="relay-seat-flag" style="background:${bloc?.flag || '#27304a'}" aria-hidden="true"></span><div><span class="relay-seat-home mono">${escapeHTML(bloc?.home || 'HOME WATERS')}</span><h3>${escapeHTML(bloc?.name || player.nationId)}</h3></div></div>
+    <div class="relay-seat-bottom"><span class="relay-seat-status mono" data-online="${!!player.connected}"><i aria-hidden="true"></i>${player.connected ? 'CONNECTED' : 'RECONNECTING'}</span><span class="relay-passive">${escapeHTML(bloc?.passive || '')}</span></div>
+  </li>`;
+}
+
+function cabinetCard(nationId, cabinet) {
+  const bloc = BLOC_MAP[nationId];
+  return `<section class="relay-cabinet" aria-labelledby="relay-cabinet-heading">
+    <h2 id="relay-cabinet-heading" class="relay-label mono">YOUR DELEGATION</h2>
+    <div class="relay-your-nation"><span style="background:${bloc?.flag || '#27304a'}" aria-hidden="true"></span><strong>${escapeHTML(bloc?.name || nationId)}</strong></div>
+    <ul>${MINISTRIES_DEF.map(m => `<li style="--ministry-color:${m.color}"><span class="mono">${escapeHTML(m.id.toUpperCase())}</span><span>${escapeHTML(MINISTER_MAP[cabinet?.[m.id]]?.name || 'Appointed')}</span></li>`).join('')}</ul>
+  </section>`;
+}
+
+export function relayRoomView(room, { playerId, status, starting = false, error = '' }) {
+  const readiness = relayReadiness(room, playerId, status);
+  const me = room.players.find(p => p.playerId === playerId);
+  const online = room.players.filter(p => p.connected).length;
+  return `<div class="relay-page">
+    ${header(status)}
+    <div class="relay-layout">
+      <main class="relay-main">
+        <div class="relay-hero">${mapBackdrop()}
+          <p class="relay-eyebrow mono">CABINET APPOINTED. CAPITAL ON STANDBY.</p>
+          <h1>The world is<br><span>waiting.</span></h1>
+          <p class="relay-intro">Gather your rivals. Open the channels.<br>The next move begins at this table.</p>
+        </div>
+        <section class="relay-roster" aria-labelledby="relay-roster-heading">
+          <div class="relay-section-heading"><h2 id="relay-roster-heading" class="relay-label mono">THE WORLD TABLE <span>${room.players.length} / 4</span></h2><span class="mono">${online} ${online === 1 ? 'CAPITAL' : 'CAPITALS'} CONNECTED</span></div>
+          <ol class="relay-seats">${Array.from({ length: 4 }, (_, i) => seatCard(room.players[i], i, room, playerId)).join('')}</ol>
+          <p class="relay-roster-note"><span aria-hidden="true">↳</span> 2–4 players at the table. AI controls the remaining nations.</p>
+        </section>
+        <div class="relay-rules-strip mono"><span>15 TURNS</span><span>6 STRAITS</span><span>12 CAPITALS</span><span>ONE WORLD TO SHAPE</span></div>
+      </main>
+      <aside class="relay-briefing" aria-label="Room briefing">
+        <section class="relay-invite"><h2 class="relay-label mono">YOUR ROOM CODE</h2><p class="relay-room-code mono">${escapeHTML(room.roomId)}</p><p>Share the link. Each player chooses a different nation and appoints their cabinet.</p><button data-act="copy-relay" class="relay-copy mono">COPY INVITE LINK <span aria-hidden="true">↗</span></button></section>
+        <dl class="relay-settings"><div><dt>TURN TIMER</dt><dd>${escapeHTML(cadenceLabel(room.cadence))}</dd></div><div><dt>OPPOSITION</dt><dd>${escapeHTML(room.difficulty)}</dd></div><div><dt>WORLD SEED</dt><dd class="mono">${escapeHTML(room.seed)}</dd></div></dl>
+        ${cabinetCard(me?.nationId, me?.cabinet)}
+        <section class="relay-launch" aria-label="Match readiness">
+          <div class="relay-readiness" data-ready="${readiness.canStart}" role="status"><span class="relay-readiness-icon" aria-hidden="true">${readiness.canStart ? '✓' : '○'}</span><div><strong>${escapeHTML(readiness.title)}</strong><p id="relay-readiness-note">${escapeHTML(readiness.note)}</p></div></div>
+          <p id="relay-error" class="relay-error" role="alert" ${error ? '' : 'hidden'}>${escapeHTML(error)}</p>
+          ${status === 'DISCONNECTED' ? '<button data-act="reconnect-room" class="relay-copy mono">RECONNECT TO ROOM <span aria-hidden="true">↻</span></button>' : ''}
+          <button data-act="start-room" class="cta-btn relay-start" aria-describedby="relay-readiness-note relay-start-note" ${!readiness.canStart || starting ? 'disabled' : ''} ${starting ? 'aria-busy="true"' : ''}><span>${starting ? 'STARTING MATCH…' : readiness.isHost ? 'START MATCH' : 'WAITING FOR HOST'}</span><span aria-hidden="true">→</span></button>
+          <p id="relay-start-note" class="relay-start-note mono">${readiness.isHost ? 'YOU ARE THE HOST · YOU START THE MATCH' : 'ONLY THE HOST CAN START THE MATCH'}</p>
+          ${!readiness.isHost && !room.players.find(p => p.playerId === room.hostId)?.connected ? '<button data-act="create-relay-room" class="relay-host-new mono">HOST A NEW ROOM <span aria-hidden="true">↗</span></button>' : ''}
+        </section>
+      </aside>
+    </div>
+  </div>`;
+}
+
+export function relayConnectionView({ roomId, nationId, cabinet, status, recovery = false, error = '' }) {
+  return `<div class="relay-page relay-connection-page">${header(status)}
+    <div class="relay-layout"><main class="relay-main">
+      <div class="relay-hero">${mapBackdrop()}<p class="relay-eyebrow mono">${recovery ? 'YOUR PLACE AT THE TABLE IS SAVED.' : 'ESTABLISHING CONTACT.'}</p><h1>${recovery ? 'Restore your<br><span>seat.</span>' : 'Opening the<br><span>channel.</span>'}</h1><p class="relay-intro">${recovery ? 'Reconnect to recover the match and your completed turns.' : 'Bringing your delegation into the room.<br>Your cabinet is ready to take the world stage.'}</p></div>
+      <section class="relay-link-panel" aria-label="Connection status"><span class="relay-link-symbol" aria-hidden="true">${recovery ? '↻' : '↗'}</span><div><h2>${recovery ? 'Reconnect to your room' : 'Connecting to your room'}</h2><p>${recovery ? 'Your completed turns will be restored when you reconnect.' : 'Signing you in and reserving your chosen capital.'}</p><p id="relay-error" class="relay-error" role="alert" ${error ? '' : 'hidden'}>${escapeHTML(error)}</p></div></section>
+      <div class="relay-connection-actions">${recovery ? '<button data-act="reconnect-room" class="cta-btn relay-start"><span>RECONNECT TO ROOM</span><span aria-hidden="true">→</span></button>' : '<button id="relay-retry" data-act="reconnect-room" class="relay-copy mono" hidden>TRY AGAIN <span aria-hidden="true">↻</span></button>'}<button data-act="home" class="relay-back mono">← RETURN TO LOBBY</button></div>
+    </main><aside class="relay-briefing" aria-label="Your delegation"><section class="relay-invite"><h2 class="relay-label mono">DESTINATION</h2><p class="relay-room-code mono">${escapeHTML(roomId)}</p><p>Your seat stays tied to this browser. You can rejoin from the lobby after a reload.</p></section>${cabinetCard(nationId, cabinet)}<div class="relay-briefing-foot mono">15 TURNS · 6 STRAITS · 12 CAPITALS</div></aside></div>
+  </div>`;
+}

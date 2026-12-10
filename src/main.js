@@ -1,4 +1,6 @@
 import './styles/resolution.css';
+import './styles/relay.css';
+import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
 import { createStorage, MAX_SAVE_BYTES } from "./game/storage.js";
 import { RelayClient } from "./net/relay.js";
 import { MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP, ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS, AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS, TEAL, RED, BLUE, AMBER, VIOLET, BONE, exportRules, applyExternalData } from "./game/data.js";
@@ -40,11 +42,11 @@ const Storage = createStorage({
 });
 
 const UI = {
-  hotseatIds:['PRC','EAR'], matchState:null, matchSubmissions:{}, localNationId:null, handover:null, room:null, playerId:null, relayStatus:'DISCONNECTED', relayLocked:false,
+  hotseatIds:['PRC','EAR'], matchState:null, matchSubmissions:{}, localNationId:null, handover:null, room:null, playerId:null, relayStatus:'DISCONNECTED', relayLocked:false, relayStarting:false, relayError:'',
   lobbyIdx: 6, lobbyStep: 'BLOC', activeMinistryTab: 'treasury', resTab: 'BRIEFING',
   cabinetDraft: { treasury: 'TR_VOGEL', defense: 'DF_VANCE', intel: 'IN_MORO', foreign: 'FA_OKAFOR' },
   difficulty: 'Standard', mode: 'SOLO', seedInput: String(crypto.getRandomValues(new Uint32Array(1))[0] || 20261208),
-  roomCode: 'STRAIT-07', cadence: '24H', savedMeta: null, state: null, showTour: false,
+  roomCode: newRelayRoomCode(), cadence: '24H', savedMeta: null, state: null, showTour: false,
   cableOptKey: 'B', pickedOrders: ['pact', 'escort'], selectedStrait: 'malacca', selectedRival: 'EAR',
   redPhonePick: null, ult: true, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1
 };
@@ -52,8 +54,10 @@ const UI = {
 const $ = (id) => document.getElementById(id);
 let MOUNTED_SCREEN = '', RADAR_CUR = [...BLOCS_DEF[6].radar], RADAR_RAF = null, TOAST_T = null;
 
-let relay=null;
-const escapeHTML=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let relay=null, relayRoomMarkup='';
+function newRelayRoomCode() {
+  return 'ROOM-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
+}
 function setPlayerView(id,state=UI.matchState) {
   UI.localNationId=id;UI.state=Engine.viewFor(state,id);
   UI.selectedStrait=UI.state.blocs[id].homeId;UI.selectedRival=id==='EAR'?'NAU':'EAR';
@@ -68,27 +72,37 @@ function initialiseRoomMatch(room) {
 }
 function showRelayRoom() {
   const room=UI.room;if(!room)return;
+  const markup=relayRoomView(room,{playerId:UI.playerId,status:UI.relayStatus,starting:UI.relayStarting,error:UI.relayError});
+  if(MOUNTED_SCREEN!=='RELAY_ROOM'||relayRoomMarkup!==markup) {
+    const focusedAction=$('app').contains(document.activeElement)?document.activeElement.dataset.act:null;
+    $('app').innerHTML=markup;
+    if(focusedAction)$('app').querySelector(`[data-act="${focusedAction}"]`)?.focus();
+    relayRoomMarkup=markup;
+  }
   MOUNTED_SCREEN='RELAY_ROOM';
-  $('app').innerHTML=`<main style="max-width:760px;margin:60px auto;padding:28px;background:#0C111F;border:1px solid #27304A;color:#F2EFE6">
-    <h1>Relay room ${escapeHTML(room.roomId)}</h1><p id="room-connection">${escapeHTML(UI.relayStatus)}</p>
-    <p>Share the room code. Each player joins as a different nation. The roster locks when the host starts.</p>
-    <ul>${room.players.map(p=>`<li>${escapeHTML(BLOC_MAP[p.nationId]?.name||p.nationId)} · ${p.connected?'connected':'reconnecting'}</li>`).join('')}</ul>
-    <p>Seed ${room.seed} · ${escapeHTML(room.difficulty)} · ${escapeHTML(room.cadence)}</p>
-    <button data-act="start-room" class="cta-btn" ${room.hostId!==UI.playerId||room.players.length<2||room.players.some(p=>!p.connected)||UI.relayStatus!=='CONNECTED'?'disabled':''}>START MATCH</button>
-    <button data-act="home" style="margin-top:24px;padding:12px">LEAVE ROOM</button><p id="relay-error" role="alert"></p></main>`;
+}
+function showRelayConnection(recovery=false) {
+  MOUNTED_SCREEN=recovery?'RELAY_RECOVERY':'RELAY_CONNECTING';
+  $('app').innerHTML=relayConnectionView({roomId:UI.roomCode,nationId:UI.localNationId,cabinet:UI.cabinetDraft,status:UI.relayStatus,recovery,error:UI.relayError});
+}
+function patchRelayConnection() {
+  const label=$('room-connection');if(label)label.textContent=connectionLabel(UI.relayStatus);
+  label?.closest('[data-connection]')?.setAttribute('data-connection',connectionLabel(UI.relayStatus));
+  const error=$('relay-error');if(error){error.textContent=UI.relayError;error.hidden=!UI.relayError;}
+  const retry=$('relay-retry');if(retry)retry.hidden=UI.relayStatus!=='DISCONNECTED';
 }
 function connectRoom() {
   if(import.meta.env.PROD&&!import.meta.env.VITE_RELAY_URL)throw new Error('Set VITE_RELAY_URL to your Go API HTTPS URL in the frontend build environment.');
   const nationId=BLOCS_DEF[UI.lobbyIdx].id;
   if(!/^[A-Z0-9-]{1,40}$/.test(UI.roomCode))throw new Error('Use 1–40 letters, numbers, or hyphens for the room code');
-  UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;
+  UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;UI.relayError='';UI.relayStarting=false;
   const key='chokepoint-seat:'+UI.roomCode+':'+nationId;
   let token='';try{token=localStorage.getItem(key)||'';}catch{}
   relay?.disconnect();
   relay=new RelayClient({
     supabaseURL:import.meta.env.VITE_SUPABASE_URL,supabaseKey:import.meta.env.VITE_SUPABASE_ANON_KEY,captchaSiteKey:import.meta.env.VITE_TURNSTILE_SITE_KEY,
-    onStatus(status){UI.relayStatus=status;const label=$('room-connection');if(label)label.textContent=status;syncRelayControls();},
-    onError(message){showToast(message);const e=$('relay-error');if(e)e.textContent=message;},
+    onStatus(status){UI.relayStatus=status;if(status==='CONNECTED')UI.relayError='';if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();syncRelayControls();},
+    onError(message){UI.relayError=message;showToast(message);if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();},
     onMessage(msg){
       if(msg.type==='WELCOME') {
         UI.matchState=null;
@@ -113,11 +127,11 @@ function connectRoom() {
       }
     }
   });
+  UI.relayStatus='CONNECTING';showRelayConnection();
   relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
-  $('app').innerHTML='<main style="padding:40px"><h1>Connecting to relay…</h1><button data-act="home">RETURN TO LOBBY</button><p id="relay-error" role="alert"></p></main>';
 }
 function showRelayRecovery() {
-  $('app').innerHTML='<main style="padding:40px"><h1>Match needs recovery</h1><p>Reconnect to rebuild from the relay command log.</p><button data-act="reconnect-room" class="cta-btn">RECONNECT</button></main>';
+  showRelayConnection(true);
 }
 function syncRelayControls() {
   if(UI.state?.mode!=='RELAY')return;
@@ -126,8 +140,10 @@ function syncRelayControls() {
     const button=document.querySelector(`[data-act="${action}"]`);
     if(button){button.disabled=pending;button.textContent=pending?(UI.relayLocked?'ORDERS LOCKED · WAITING FOR PLAYERS':'RECONNECTING…'):(action==='seal-transmit'?'SEAL AND TRANSMIT':'CONFIRM VOTE');}
   }
-  let status=$('relay-status');if(!status){status=document.createElement('p');status.id='relay-status';status.setAttribute('role','status');status.style.cssText='position:fixed;bottom:0;left:0;background:#070A12;color:#2FD6B5;padding:8px 16px;z-index:60;font:11px monospace';document.body.appendChild(status);}
-  status.textContent=`RELAY ${UI.relayStatus} · ROOM ${UI.roomCode} · ${room?.players.filter(p=>p.submitted).length||0}/${room?.players.length||0} LOCKED`;
+  const header=$('app').querySelector('header');if(!header)return;
+  let status=$('relay-status');if(!status){status=document.createElement('div');status.id='relay-status';status.className='relay-match-status mono';status.setAttribute('role','status');header.insertAdjacentElement('afterend',status);}
+  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.players.filter(p=>p.submitted).length||0} / ${room?.players.length||0} ORDERS LOCKED</span>`;
+  if(status.innerHTML!==markup)status.innerHTML=markup;
 }
 function handover(id,stage) {
   UI.handover={id,stage};UI.state=null;MOUNTED_SCREEN='HANDOVER';
@@ -235,8 +251,9 @@ function mountSelectShell() {
           <div>
             <div class="mono" style="padding:12px 16px;border:1px solid #2FD6B5;background:#0C111F;font-size:11px;display:flex;flex-wrap:wrap;align-items:center;gap:12px;justify-content:space-between">
               <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                <span style="color:#2FD6B5;font-weight:600">GO RELAY ROOM</span>
-                <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:120px;height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:12px" />
+                <span style="color:#2FD6B5;font-weight:600">RELAY ROOM</span>
+                <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:146px;height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:12px" />
+                <button data-act="new-relay-code" class="relay-new-code mono">NEW ROOM ↻</button>
                 <select id="relay-cadence" aria-label="Turn timer" class="mono" style="height:34px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:11px">
                   <option value="MANUAL">NO TIMER</option><option value="2M" ${UI.cadence === '2M' ? 'selected' : ''}>2 MIN / TURN</option>
                   <option value="1H" ${UI.cadence === '1H' ? 'selected' : ''}>1 HR / TURN</option>
@@ -311,7 +328,7 @@ function mountSelectShell() {
 
 function patchSelectScreen() {
   const sel = BLOCS_DEF[UI.lobbyIdx];
-  if($('mode-note'))$('mode-note').textContent=UI.mode==='HOTSEAT'?`Select 2–4 nations (${UI.hotseatIds.length} selected). Each chair uses the cabinet you appoint. Autosaves after every completed turn.`:UI.mode==='RELAY'?'Join a relay room; the host starts after all players arrive.':'One chair against eleven AI rivals.';
+  if($('mode-note'))$('mode-note').textContent=UI.mode==='HOTSEAT'?`Select 2–4 nations (${UI.hotseatIds.length} selected). Each chair uses the cabinet you appoint. Autosaves after every completed turn.`:UI.mode==='RELAY'?'The first player hosts. Share your invite link, or enter a friend’s room code to join.':'One chair against eleven AI rivals.';
   document.querySelectorAll('[data-pick-bloc]').forEach(el => {
     const on = UI.mode==='HOTSEAT'? UI.hotseatIds.includes(BLOCS_DEF[Number(el.dataset.pickBloc)].id) : Number(el.dataset.pickBloc) === UI.lobbyIdx;
     el.setAttribute('aria-pressed', String(on));
@@ -352,7 +369,7 @@ function mountCabinetShell() {
             <span style="font-weight:900;font-size:15px;letter-spacing:0.04em">${bloc.name}</span>
           </div>
           <div style="display:flex;align-items:center;gap:12px">
-            <span class="mono" style="font-size:11px;color:#9AA3B8">STEP 02 / 02 · CABINET</span>
+            <span class="mono" style="font-size:11px;color:#9AA3B8">STEP 02 / ${UI.mode==='RELAY'?'03':'02'} · CABINET</span>
             <button data-act="rand-cabinet" class="mono pill-btn" style="padding:6px 12px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10.5px;font-weight:600">↻ RANDOMIZE</button>
           </div>
         </div>
@@ -1449,8 +1466,22 @@ document.body.addEventListener('click', (e) => {
   switch (d.act) {
     case 'home': Sound.click(); relay?.disconnect();relay=null;$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
     case 'reconnect-room':connectRoom();break;
+    case 'new-relay-code':UI.roomCode=newRelayRoomCode();$('relay-room').value=UI.roomCode;showToast('New room code ready. Share the invite to gather your players.');break;
+    case 'create-relay-room': {
+      const me=UI.room?.players.find(p=>p.playerId===UI.playerId);
+      if(me?.cabinet)UI.cabinetDraft={...me.cabinet};
+      UI.roomCode=newRelayRoomCode();connectRoom();break;
+    }
     case 'resume-relay': {const saved=JSON.parse(localStorage.getItem('chokepoint-last-room')||'null');if(!saved||!/^[A-Z0-9-]{1,40}$/.test(saved.roomCode)||!BLOC_MAP[saved.nationId])throw new Error('No saved relay seat');UI.roomCode=saved.roomCode;UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===saved.nationId);UI.seedInput=String(saved.seed);UI.difficulty=saved.difficulty;UI.cadence=saved.cadence;UI.mode='RELAY';connectRoom();break;}
-    case 'start-room':relay?.send({type:'START_GAME'});break;
+    case 'start-room': {
+      if(UI.relayStarting)break;
+      if(!relay?.ready||!UI.room)throw new Error('Reconnect to your room before starting.');
+      const readiness=relayReadiness(UI.room,UI.playerId,UI.relayStatus);
+      if(!readiness.canStart)throw new Error(readiness.note);
+      UI.relayStarting=true;UI.relayError='';showRelayRoom();
+      relay.send({type:'START_GAME'}).finally(()=>{UI.relayStarting=false;if(UI.room?.status==='WAITING')showRelayRoom();});
+      break;
+    }
     case 'accept-handover': {const h=UI.handover;if(!h)break;UI.handover=null;setPlayerView(h.id);if(h.stage==='VOTE')UI.state.phase='SUMMIT';render();break;}
     case 'go-cabinet': Sound.confirm(); UI.lobbyStep = 'CABINET'; render(); break;
     case 'back-bloc': Sound.click(); UI.lobbyStep = 'BLOC'; render(); break;
