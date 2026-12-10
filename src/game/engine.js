@@ -1,4 +1,32 @@
-import { MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP, ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS, AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS, TEAL, RED, BLUE, AMBER, VIOLET, BONE } from "./data.js";
+import {
+  MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP,
+  ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS,
+  AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS,
+  CAMPAIGN_PRESET_MAP, getSummitTurns, getSummitDef,
+  PORT_MAP, CARGO_MAP, COVERAGE_MAP, PORT_UPGRADE_MAP, TREATY_TYPE_MAP,
+  DOCTRINE_MAP, DOCTRINE_BRANCH_MAP, CONGRESS_RESOLUTION_MAP,
+  INDEPENDENT_PORT_MAP, MEGAPROJECT_MAP, SPECIALIST_MAP,
+  COMMODITY_MAP, TECH_MAP, TASKFORCE_MISSION_MAP, COVERT_OP_MAP, GEO_PROJECT_MAP, SCENARIO_MAP,
+  TEAL, RED, BLUE, AMBER, VIOLET, BONE
+} from "./data.js";
+import {
+  hasUpgrade, maxContractsFor, mandateOf, portUpgradeCost, portUpgradeUpkeep,
+  contractCoverageCost, activeTreatiesFor, getConcentration, previewContract,
+  assessTreatyOffer, initPhase1State, planPhase1AIAction, aiPhase1OrderBias,
+  resolvePhase1Diplomacy, applyPortDefenseAndTradeModifiers, portTradeBonusForStrait,
+  resolvePhase1Economy, compareTieBreak, evaluateVictoryTracks, finalizeTurn15Winner
+} from "./economy.js";
+import {
+  hasDoctrine, hasBranch, specialistRank, activeResolutionOf, isBlocEmbargoed,
+  isLaneDemilitarized, computeResilience, computeSoftPowerSway, computeDelegates,
+  initPhase2State, assessCongressMotion, assessVoteCommitment, planPhase2AIAction,
+  resolvePhase2PreMilitary, applyPhase2MilitaryModifiers, resolvePhase2EconomyAndSoftPower
+} from "./congress.js";
+import {
+  initPhase3State, hasTech, hasGeoProject, geoProjectOwner, straitDistance,
+  recordChronicle, spawnLegacySite, filterCovertForViewer, planPhase3AIAction,
+  resolvePhase3PreMilitary, applyPhase3MilitaryModifiers, resolvePhase3PostEconomy
+} from "./campaign.js";
 
 const Engine = (() => {
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.trunc(v)));
@@ -76,6 +104,11 @@ const Engine = (() => {
       let pool=CRISIS_DECK.filter(c=>!c.followUpOnly&&!seen.has(c.id)&&eligible(c));
       const home=pool.filter(c=>c.straitId===state.blocs[state.humanId].homeId);
       if(state.turn<=2&&home.length)pool=home;
+      // For 30/45-turn campaigns, once all unique cards have been drawn, recycle cards cooled down by >= 10 turns.
+      if(!pool.length&&state.maxTurns>15){
+        pool=CRISIS_DECK.filter(c=>!c.followUpOnly&&!history.some(h=>h.id===c.id&&state.turn-h.turn<10));
+        if(!pool.length)pool=CRISIS_DECK.filter(c=>!c.followUpOnly);
+      }
       // Validation guarantees 15 unconditional cards, so a 15-turn campaign cannot exhaust this pool.
       chosen=weighted(state,pool);
     }
@@ -137,6 +170,10 @@ const Engine = (() => {
     let cost=ORDER_MAP[order].cost+(mods.costAll||0)+(mods['cost'+order[0].toUpperCase()+order.slice(1)]||0);
     if(state.charters.includes('FREE_PASSAGE')&&order==='blockade')cost+=4;
     if(state.charters.includes('COVERT_RESTRAINT')&&['proxy','espionage'].includes(order))cost+=3;
+    if(hasUpgrade(state,id,'yard')&&(order==='escort'||order==='blockade'))cost-=2;
+    if(mandateOf(id)==='MERCHANT_SYNDICATE'&&order==='blockade')cost+=2;
+    if(hasDoctrine(state,id,'OPEN_SEAS')&&order==='blockade')cost+=3;
+    if(hasDoctrine(state,id,'SECURITY_COMPACT')&&order==='escort')cost-=1;
     return Math.max(0,cost);
   }
   // Utility search over legal pairs. It reads public state and the previous turn,
@@ -147,7 +184,8 @@ const Engine = (() => {
     const others=Object.values(state.blocs).filter(x=>x.id!==blocId).sort((a,b)=>b.power-a.power||a.id.localeCompare(b.id));
     const costs=Object.fromEntries(ORDERS_DEF.map(o=>[o.id,orderCost(state,blocId,o.id)]));
     const candidates=[]; const low=b.stats.stability<AI_CONFIG.lowStabilityThreshold;
-    const treasuryWeight=b.stats.treasury<AI_CONFIG.reserveTreasury?2.5: b.stats.treasury>110?0.3:1;
+    const reserveTarget=Math.max(AI_CONFIG.reserveTreasury,state.aiStates?.[blocId]?.reserveBudget||0);
+    const treasuryWeight=b.stats.treasury<reserveTarget?2.5: b.stats.treasury>110?0.3:1;
     const difficulty=state.difficulty, personality=b.personality;
     const pairs=[];
     for(let i=0;i<ORDERS_DEF.length;i++) for(let j=i+1;j<ORDERS_DEF.length;j++) pairs.push([ORDERS_DEF[i].id,ORDERS_DEF[j].id]);
@@ -175,6 +213,7 @@ const Engine = (() => {
         const defenders=Object.values(state.lastPlans||{}).filter(p=>p.straitId===st.id&&p.orders.includes('escort')).length;
         score+= (st.id===target.homeId?10+grudge*0.3+leaderThreat:0)+(personality==='HAWK'?6:0)-(home?22:0)-defenders*AI_CONFIG.forecastWeight*2/3-7*treasuryWeight-(state.tension>75?8:0)-(state.charters.includes('FREE_PASSAGE')?8:0);
       }
+      score += aiPhase1OrderBias(state, blocId, orders, st.id, target.id);
       if((has('proxy')||has('espionage'))&&state.charters.includes('COVERT_RESTRAINT'))score-=7;
       if(orders.length===2&&comboFor(...orders))score+=8;
       if(low&&!has('invest'))score-=25;
@@ -193,7 +232,15 @@ const Engine = (() => {
 
   function prepareTurnAIPlans(state) {
     const plans = {};
-    Object.keys(state.blocs).sort().forEach(id => { if (!(state.humanIds || [state.humanId]).includes(id)) plans[id] = pickAIOrders(state, id); });
+    Object.keys(state.blocs).sort().forEach(id => {
+      if (!(state.humanIds || [state.humanId]).includes(id)) {
+        const base = pickAIOrders(state, id);
+        const econ = planPhase1AIAction(state, id, () => draw(state));
+        const cong = planPhase2AIAction(state, id, () => draw(state));
+        const camp = planPhase3AIAction(state, id, () => (draw(state) % 10000) / 10000);
+        plans[id] = { ...base, ...econ, ...cong, ...camp };
+      }
+    });
     state.pendingAIPlans = plans;
   }
 
@@ -219,9 +266,11 @@ const Engine = (() => {
     }
   }
 
-  function createInitialState(seed, humanId, difficulty, mode, cabinet) {
+  function createInitialState(seed, humanId, difficulty, mode, cabinet, options = {}) {
     const sNum = Number(String(seed).replace(/\D/g, '')) || 20261208;
     if(!Number.isInteger(sNum)||sNum<1||sNum>4294967295)throw new Error('Seed must be a number from 1 to 4294967295');
+    const maxTurns = CAMPAIGN_PRESET_MAP[options?.maxTurns] ? options.maxTurns : 15;
+    const scenarioId = SCENARIO_MAP[options?.scenarioId] ? options.scenarioId : 'STANDARD';
     cabinet ||= Object.fromEntries(MINISTRIES_DEF.map(m=>[m.id,m.chars[0].id]));
     if(!MINISTRIES_DEF.every(m=>m.chars.some(c=>c.id===cabinet[m.id])))throw new Error('Invalid cabinet for these rules');
     let rng = sNum >>> 0;
@@ -249,7 +298,7 @@ const Engine = (() => {
     const deckIds=CRISIS_DECK.filter(c=>!c.followUpOnly).map(c=>c.id);
 
     const state = {
-      seed: sNum, rng, turn: 1, maxTurns: 15, phase: 'CABLE',
+      seed: sNum, rng, turn: 1, maxTurns, scenarioId, phase: 'CABLE',
       humanId, difficulty: difficulty || 'Standard', mode: mode || 'SOLO',
       cabinet: cabinet || Object.fromEntries(MINISTRIES_DEF.map(m=>[m.id,m.chars[0].id])),
       compromised: [], redPhoneCd: 0, crackedRivals: [],
@@ -262,6 +311,9 @@ const Engine = (() => {
       straitHistory: STRAITS_DEF.map(sd => [straits[sd.id].status[0]]),
       turnCaptions: ['Twelve capitals take their seats.'], summitResult: null
     };
+    initPhase2State(state);
+    initPhase1State(state, () => draw(state));
+    initPhase3State(state, () => (draw(state) % 10000) / 10000, scenarioId);
     selectCrisis(state);
     state.hash = computeStateHash(state);
     return state;
@@ -341,11 +393,30 @@ const Engine = (() => {
       [meId]: {
         orders: (humanPlan.orders || []).slice(0, 2), straitId: humanPlan.straitId || me.homeId,
         rivalId: humanPlan.rivalId || 'EAR', ult: Boolean(humanPlan.ult), stake: humanPlan.stake || 10,
-        intent: humanPlan.intent || 'HONOUR', redPhone: humanPlan.redPhone || null
+        intent: humanPlan.intent || 'HONOUR', redPhone: humanPlan.redPhone || null,
+        contract: humanPlan.contract || null,
+        portProject: humanPlan.portProject || null,
+        treatyProposal: humanPlan.treatyProposal || null,
+        treatyResponses: humanPlan.treatyResponses || {},
+        doctrinePick: humanPlan.doctrinePick || null,
+        congressProposal: humanPlan.congressProposal || null,
+        congressVote: humanPlan.congressVote || null,
+        authorityAction: humanPlan.authorityAction || null,
+        megaprojectAction: humanPlan.megaprojectAction || null,
+        specialistAction: humanPlan.specialistAction || null,
+        researchAction: humanPlan.researchAction || null,
+        supplyAction: humanPlan.supplyAction || null,
+        taskforceAction: humanPlan.taskforceAction || null,
+        worldShockAction: humanPlan.worldShockAction || null,
+        geoProjectAction: humanPlan.geoProjectAction || null,
+        legacyAction: humanPlan.legacyAction || null,
+        covertAction: humanPlan.covertAction || null
       }
     };
     if (submittedPlans) Object.assign(plans, submittedPlans);
-    Object.keys(next.blocs).sort().forEach(id => { if (id !== meId && !plans[id]) plans[id] = pickAIOrders(next, id); });
+    Object.keys(next.blocs).sort().forEach(id => {
+      if (id !== meId && !plans[id]) plans[id] = { ...pickAIOrders(next, id), ...planPhase1AIAction(next, id, () => draw(next)), ...planPhase2AIAction(next, id, () => draw(next)), ...planPhase3AIAction(next, id, () => (draw(next) % 10000) / 10000) };
+    });
     for(const [id,p] of Object.entries(plans)) {
       let budget=next.blocs[id].stats.treasury;
       p.orders=p.orders.filter(order=>{const cost=orderCost(next,id,order);if(cost>budget)return false;budget-=cost;return true;});
@@ -354,6 +425,7 @@ const Engine = (() => {
     Object.values(next.straits).forEach(st => { st.prevTrade = st.trade; });
 
     const tiers = [], aiFeed = [], ministryBriefs = [], causalRipples = [];
+    const economicAftermath = {};
     const hasCovertTax = next.charters.includes('COVERT_RESTRAINT'), hasFreePassage = next.charters.includes('FREE_PASSAGE');
     const keys = Object.keys(plans).sort();
     let mp=plans[meId],cab=cabinetFor(meId),bluffShield=false;
@@ -472,6 +544,8 @@ const Engine = (() => {
       if (target) {
         const combo = comboFor(p.orders[0], p.orders[1]);
         let dmg = (combo && combo.name === 'Shadow Coup' ? 6 : 3) + (cabinetModifiers(next,id).proxyDamageBonus||0);
+        if (mandateOf(target.id) === 'MARITIME_SENTINEL') dmg = Math.max(1, dmg - 1);
+        if (hasBranch(next, target.id, 'SEC_DETERRENCE')) dmg = Math.max(1, dmg - 2);
         dmg = Math.min(target.id === 'SAP' ? 2 : 10, dmg);
         target.stats.stability = clamp(target.stats.stability - dmg, 5, 100);
         target.grudges[id] = (target.grudges[id] || 0) + 12;
@@ -520,6 +594,14 @@ const Engine = (() => {
         }
       }
     });
+
+    const addPhase3Aftermath = (blocId, category, label, deltaText, reason, tone = 'neutral') => {
+      economicAftermath[blocId] ||= [];
+      economicAftermath[blocId].push({ category, label, deltaText, reason, tone });
+    };
+    resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, economicAftermath);
+    const phase2Interventions = resolvePhase2PreMilitary(next, plans, humanIds, addCausalNode, aiFeed, economicAftermath, cabinetModifiers);
+    resolvePhase3PreMilitary(next, plans, () => (draw(next) % 10000) / 10000, addPhase3Aftermath);
 
     for(const humanId of humanIds) {
       meId=humanId;me=next.blocs[meId];mp=plans[meId];cab=cabinetFor(meId);bluffShield=shields[meId];
@@ -595,6 +677,14 @@ const Engine = (() => {
         if (id !== meId) aiFeed.push(`ADMIRALTY · ${b.name} blockaded ${STRAIT_MAP[p.straitId].title}${combo ? ' (' + combo.name + ')' : ''}.`);
       }
     });
+    applyPortDefenseAndTradeModifiers(next, plans, sCounts);
+    applyPhase2MilitaryModifiers(next, plans, sCounts, phase2Interventions, economicAftermath);
+    const tfEscort = {}, tfBlockade = {};
+    applyPhase3MilitaryModifiers(next, plans, tfEscort, tfBlockade, () => (draw(next) % 10000) / 10000, addPhase3Aftermath);
+    STRAITS_DEF.forEach(sd => {
+      if (tfEscort[sd.id]) sCounts[sd.id].escorts += tfEscort[sd.id];
+      if (tfBlockade[sd.id]) sCounts[sd.id].blockades += tfBlockade[sd.id];
+    });
     evt = 'Naval squadrons maintain routine patrol lines across all six chokepoints.'; loc = next.straits[mp.straitId] || next.straits.malacca;
     STRAITS_DEF.forEach(sd => {
       const st = next.straits[sd.id], c = sCounts[sd.id];
@@ -618,7 +708,7 @@ const Engine = (() => {
       st.trade = st.status === 'blockaded' ? Math.max(4, Math.trunc(st.baseTrade * 0.35))
                : st.status === 'contested' ? Math.trunc(st.baseTrade * 0.72)
                : st.status === 'escorted'  ? Math.trunc(st.baseTrade * 1.15) : st.baseTrade;
-      st.trade=Math.max(0,st.trade+marketShift+(tradeDeltas[sd.id]||0));
+      st.trade=Math.max(0,st.trade+marketShift+(tradeDeltas[sd.id]||0)+portTradeBonusForStrait(next,sd.id));
       const diff = st.trade - st.prevTrade;
       return { id: sd.id, name: sd.name, trade: st.trade, change: diff === 0 ? '–' : diff > 0 ? '+' + diff : String(diff),
                 w: Math.min(100, Math.round((st.trade / 28) * 100)) + '%', color: STATE_STYLE[st.status].color, tc: diff < 0 ? RED : diff > 0 ? TEAL : '#9AA3B8' };
@@ -645,6 +735,11 @@ const Engine = (() => {
       Object.keys(b.grudges).forEach(k => { b.grudges[k] = Math.max(0, b.grudges[k] - decay - (cabinetModifiers(next,k).grudgeDecayBonus||0)); });
       b.power = computePower(b);
     });
+
+    resolvePhase1Economy(next, plans, humanIds, addCausalNode, aiFeed, economicAftermath, phase2Interventions);
+    resolvePhase2EconomyAndSoftPower(next, plans, humanIds, addCausalNode, aiFeed, economicAftermath);
+    resolvePhase3PostEconomy(next, plans, () => (draw(next) % 10000) / 10000, addPhase3Aftermath);
+    keys.forEach(id => { next.blocs[id].power = computePower(next.blocs[id]); });
 
     // Delayed consequences use the frozen rule thresholds and effect sizes.
     const ranked=Object.values(next.blocs).sort((a,b)=>b.power-a.power||a.id.localeCompare(b.id)).map(b=>b.id);
@@ -686,6 +781,8 @@ const Engine = (() => {
       next.blocs[id].power = computePower(next.blocs[id]);
       next.powerHistory[id].push(next.blocs[id].power);
     });
+    evaluateVictoryTracks(next, true);
+    if (next.turn >= next.maxTurns && !next.victory.winnerId) finalizeTurn15Winner(next);
     STRAITS_DEF.forEach((sd, i) => next.straitHistory[i].push(next.straits[sd.id].status[0]));
 
     const myCombo = comboFor(mp.orders[0], mp.orders[1]);
@@ -716,17 +813,30 @@ const Engine = (() => {
     rivalLedger.sort((a, b) => b.priority - a.priority);
 
     const blocked = Object.values(next.straits).find(st => st.status === 'blockaded');
+    const holdingEntry = Object.entries(next.victory?.holds || {}).find(([, h]) => h.count >= 1);
+    const victorySecTitle = next.victory?.winnerId
+      ? `Victory Claimed: ${next.blocs[next.victory.winnerId].name}`
+      : holdingEntry
+        ? `${next.blocs[holdingEntry[0]].name} Holds Victory Track (1/2)`
+        : null;
+    const victorySecBody = next.victory?.winnerId
+      ? next.victory.winReason
+      : holdingEntry
+        ? `${next.blocs[holdingEntry[0]].name} satisfies ${holdingEntry[1].track} leadership and wins if they hold one more turn.`
+        : null;
     next.turnCaptions.push(causalRipples.length > 0 ? causalRipples[0].to.slice(0, 72) : myCombo ? `${me.name} fuses ${myCombo.name} at ${mySt.title}.` : blocked ? `${blocked.title} blockaded; freight reroutes.` : `Lanes settle at Turn ${next.turn}.`);
     next.lastResolution = {
       turn: next.turn, defconPrev: getDefcon(next.prevTension), defconNow: getDefcon(next.tension),
       ultReports, plans:clone(plans), tiers, cascade, aiFeed: aiFeed.slice(0, 6), rivalLedger: rivalLedger.slice(0, 6), ministryBriefs, causalRipples, bluffReport, incidentLog, blackSwanLog,
+      economicAftermath: economicAftermath[meId] || [],
+      economicAftermathMap: economicAftermath,
       dispatch: {
         leadTitle: causalRipples.length > 0 ? 'Past Decisions Echo Across the Table' : (myCombo ? `${me.name} fuses ${myCombo.name}` : `${me.name} moves on ${mySt.title}`),
         leadBody: causalRipples.length > 0 ? `${causalRipples[0].from} ──▶ ${causalRipples[0].to}` : `${tiers[3].event} Markets price ${mySt.title} at ${mySt.trade} volume.`,
         sec1Title: blackSwanLog ? blackSwanLog.split(' — ')[0] : (blocked ? `${blocked.title} stays sealed` : 'Sea lanes hold under escort'),
         sec1Body: blackSwanLog ? blackSwanLog.split(' — ')[1] : (blocked ? `Insurers triple war-risk premiums through ${blocked.title}.` : 'All major corridors clear cargo, though spot fuel quotes remain volatile.'),
-        sec2Title: incidentLog ? 'Cabinet Scandal Rocks Ministry' : (next.turn < 5 ? 'Countdown to Summit I (Turn 5)' : next.turn < 10 ? 'Blocs lobby for Summit II (Turn 10)' : 'Final stretch for first chair'),
-        sec2Body: incidentLog || `Global tension stands at ${next.tension} (DEFCON ${getDefcon(next.tension)}). ${Object.values(next.blocs).sort((a,b) => b.power - a.power)[0].name} leads the table.`
+        sec2Title: victorySecTitle || (incidentLog ? 'Cabinet Scandal Rocks Ministry' : (next.turn < 5 ? 'Countdown to Summit I (Turn 5)' : next.turn < 10 ? 'Blocs lobby for Summit II (Turn 10)' : 'Final stretch for first chair')),
+        sec2Body: victorySecBody || incidentLog || `Global tension stands at ${next.tension} (DEFCON ${getDefcon(next.tension)}). ${Object.values(next.blocs).sort((a,b) => b.power - a.power)[0].name} leads the table.`
       }
     };
     next.phase = 'RESOLUTION';
@@ -736,8 +846,9 @@ const Engine = (() => {
 
   function advanceAfterResolution(state) {
     const next = clone(state);
-    if (next.turn === 5 || next.turn === 10) { next.phase = 'SUMMIT'; }
-    else if (next.turn >= next.maxTurns) { next.phase = 'DEBRIEF'; }
+    const summitTurns = getSummitTurns(next.maxTurns || 15);
+    if (summitTurns.includes(next.turn)) { next.phase = 'SUMMIT'; }
+    else if (next.turn >= next.maxTurns) { finalizeTurn15Winner(next); next.phase = 'DEBRIEF'; }
     else {
       next.turn++;
       selectCrisis(next);
@@ -749,25 +860,53 @@ const Engine = (() => {
 
   function computeSummitStances(state) {
     const stances = {};
+    const summits = getSummitTurns(state.maxTurns || 15);
+    const summitIdx = summits.indexOf(state.turn);
     Object.values(state.blocs).forEach(b => {
       if ((state.humanIds||[state.humanId]).includes(b.id)){stances[b.id]='OPEN';return;}
       const previous=state.lastPlans?.[b.id]?.orders||[];
       const taxVote=4-(previous.includes('proxy')||previous.includes('espionage')?8:0)+(b.personality==='DIPLOMAT'?3:0)-(b.personality==='HAWK'?3:0);
       const passageVote=3+(state.straits[b.homeId].status==='blockaded'?7:0)-(previous.includes('blockade')?10:0)-(b.id==='GEB'?6:0);
-      const utility=state.turn===5?taxVote:passageVote;stances[b.id]=utility>1?'AYE':utility< -1?'NAY':'OPEN';
+      const utility=summitIdx===0?taxVote:summitIdx===1?passageVote:(b.personality==='DIPLOMAT'||b.personality==='MERCHANT'?4:-2);
+      stances[b.id]=utility>1?'AYE':utility< -1?'NAY':'OPEN';
     });
     return stances;
   }
 
   function confirmSummitVote(state, humanVote) {
-    const next = clone(state), def = SUMMIT_DEFS[next.turn] || SUMMIT_DEFS[10], stances = computeSummitStances(next);
+    const next = clone(state), def = getSummitDef(next.turn, next.maxTurns || 15), stances = computeSummitStances(next);
     let aye = 0, nay = 0;
     Object.values(next.blocs).forEach(b => {
       const w=summitWeight(next,b.id);
       const v = typeof humanVote==='object' && humanVote[b.id] ? humanVote[b.id] : b.id === next.humanId && typeof humanVote==='string' ? humanVote : stances[b.id] || 'OPEN';
       if (v === 'AYE') aye += w; else if (v === 'NAY') nay += w;
     });
-    if (aye > nay && !next.charters.includes(def.charterId)) next.charters.push(def.charterId);
+    if (aye > nay && !next.charters.includes(def.charterId)) {
+      next.charters.push(def.charterId);
+      if (def.charterId === 'STRATEGIC_RESERVES') {
+        next.tension = clamp(next.tension - 4, 10, 100);
+        for (const id of Object.keys(next.blocs)) {
+          if (next.supplyChains?.[id]?.stockpiles) {
+            next.supplyChains[id].stockpiles.energy = clamp(next.supplyChains[id].stockpiles.energy + 10, 0, 100);
+            next.supplyChains[id].stockpiles.grain = clamp(next.supplyChains[id].stockpiles.grain + 10, 0, 100);
+          }
+        }
+      } else if (def.charterId === 'INFRASTRUCTURE_ACCORD') {
+        for (const gp of Object.values(next.geoProjects || {})) {
+          if (!gp.ownerId) {
+            for (const id of Object.keys(gp.progressByBloc || {})) {
+              gp.progressByBloc[id] = (gp.progressByBloc[id] || 0) + 3;
+            }
+          }
+        }
+      }
+      recordChronicle(next, {
+        category: 'SUMMIT',
+        title: `Summit ${def.num} enacted ${def.title}`,
+        detail: `Passed ${aye} AYE to ${nay} NAY. ${def.passText}`,
+        tone: 'positive'
+      });
+    }
     addCausalNode(next, 'SUMMIT_VOTE', null, `T${next.turn}: ${typeof humanVote==='object'?Object.entries(humanVote).sort().map(([id,v])=>id+' '+v).join(', '):'Voted '+humanVote} on ${def.title}`);
     next.summitResult = { title: def.title, passed: aye > nay, aye, nay };
     next.turn++;
@@ -777,10 +916,10 @@ const Engine = (() => {
     return next;
   }
 
-  function createMatch(seed, players, difficulty='Standard', mode='RELAY') {
+  function createMatch(seed, players, difficulty='Standard', mode='RELAY', options = {}) {
     const roster=[...players].sort((a,b)=>a.nationId.localeCompare(b.nationId));
     if(roster.length<1||roster.length>4||new Set(roster.map(p=>p.nationId)).size!==roster.length||roster.some(p=>!BLOC_MAP[p.nationId]))throw new Error('Invalid roster');
-    const s=createInitialState(seed,roster[0].nationId,difficulty,mode,roster[0].cabinet);
+    const s=createInitialState(seed,roster[0].nationId,difficulty,mode,roster[0].cabinet,options);
     s.humanIds=roster.map(p=>p.nationId);s.cabinets={};s.playerMeta={};
     for(const p of roster) {
       const b=s.blocs[p.nationId];b.isHuman=true;
@@ -791,6 +930,7 @@ const Engine = (() => {
       }
       b.power=computePower(b);s.powerHistory[b.id]=[b.power];
     }
+    evaluateVictoryTracks(s, false);
     prepareTurnAIPlans(s);s.hash=computeStateHash(s);return s;
   }
   function beginMatchTurn(state) {
@@ -827,19 +967,106 @@ const Engine = (() => {
   }
   function validatePlan(p,nationId) {
     if(!p||(p.purge!==undefined&&typeof p.purge!=='boolean')||!['A','B','C'].includes(p.crisisChoice)||!Array.isArray(p.orders)||p.orders.length>2||new Set(p.orders).size!==p.orders.length||p.orders.some(o=>!ORDER_MAP[o])||!STRAIT_MAP[p.straitId]||!BLOC_MAP[p.rivalId]||p.rivalId===nationId||![5,10,15].includes(p.stake)||!['HONOUR','BLUFF'].includes(p.intent)||typeof p.ult!=='boolean'||(p.redPhone!=null&&!['treasury','defense','intel','foreign'].includes(p.redPhone)))throw new Error('Invalid turn orders');
+    if (p.contract !== undefined && p.contract !== null) {
+      const c = p.contract;
+      if (!c || typeof c !== 'object' || !PORT_MAP[c.originId] || !PORT_MAP[c.destId] || c.originId === c.destId || !CARGO_MAP[c.cargoId] || ![2, 3, 4].includes(c.duration) || !COVERAGE_MAP[c.coverage]) {
+        throw new Error('Invalid shipping contract');
+      }
+    }
+    if (p.portProject !== undefined && p.portProject !== null && !PORT_UPGRADE_MAP[p.portProject]) {
+      throw new Error('Invalid port upgrade project');
+    }
+    if (p.treatyProposal !== undefined && p.treatyProposal !== null) {
+      const tp = p.treatyProposal;
+      const def = tp && TREATY_TYPE_MAP[tp.type];
+      if (!def || !BLOC_MAP[tp.partnerId] || tp.partnerId === nationId || !def.allowedComp.includes(tp.compensation)) {
+        throw new Error('Invalid treaty proposal');
+      }
+      if (tp.type === 'VOTE_COMMITMENT' && tp.stance != null && !['AYE', 'NAY'].includes(tp.stance)) {
+        throw new Error('Invalid vote commitment stance');
+      }
+    }
+    if (p.treatyResponses !== undefined && p.treatyResponses !== null) {
+      if (typeof p.treatyResponses !== 'object' || Array.isArray(p.treatyResponses)) throw new Error('Invalid treaty responses');
+      const entries = Object.entries(p.treatyResponses);
+      if (entries.length > 8 || entries.some(([k, v]) => !/^OF\d{1,6}$/.test(k) || !['ACCEPT', 'DECLINE'].includes(v))) {
+        throw new Error('Invalid treaty responses');
+      }
+    }
+    if (p.doctrinePick !== undefined && p.doctrinePick !== null) {
+      const dp = p.doctrinePick;
+      if (!dp || !DOCTRINE_MAP[dp.doctrineId] || (dp.branchId != null && DOCTRINE_BRANCH_MAP[dp.branchId]?.doctrineId !== dp.doctrineId)) {
+        throw new Error('Invalid doctrine selection');
+      }
+    }
+    if (p.congressProposal !== undefined && p.congressProposal !== null) {
+      const cp = p.congressProposal;
+      if (!cp || !CONGRESS_RESOLUTION_MAP[cp.type]) throw new Error('Invalid Congress motion');
+      if (cp.type === 'EMBARGO' && (!BLOC_MAP[cp.targetId] || cp.targetId === nationId)) throw new Error('Invalid embargo target');
+      if (cp.type === 'DEMILITARIZED_LANE' && !STRAIT_MAP[cp.targetId]) throw new Error('Invalid demilitarized lane target');
+      if (cp.type === 'REPEAL' && (typeof cp.targetId !== 'string' || !/^CR\d{1,6}$/.test(cp.targetId))) throw new Error('Invalid repeal target');
+    }
+    if (p.congressVote !== undefined && p.congressVote !== null && !['AYE', 'NAY', 'ABSTAIN'].includes(p.congressVote)) {
+      throw new Error('Invalid Congress vote');
+    }
+    if (p.authorityAction !== undefined && p.authorityAction !== null) {
+      const aa = p.authorityAction;
+      if (!aa || !INDEPENDENT_PORT_MAP[aa.authId] || aa.kind !== 'PATRONAGE') throw new Error('Invalid authority action');
+    }
+    if (p.megaprojectAction !== undefined && p.megaprojectAction !== null) {
+      const ma = p.megaprojectAction;
+      if (!ma || !['PROPOSE', 'CONTRIBUTE'].includes(ma.kind)) throw new Error('Invalid megaproject action');
+      if (ma.kind === 'PROPOSE' && !MEGAPROJECT_MAP[ma.projectId]) throw new Error('Invalid megaproject ID');
+      if (ma.kind === 'CONTRIBUTE' && ![3, 6].includes(ma.amount)) throw new Error('Invalid megaproject contribution');
+    }
+    if (p.specialistAction !== undefined && p.specialistAction !== null) {
+      const sa = p.specialistAction;
+      if (!sa || !['RECRUIT', 'INTERVENE'].includes(sa.kind)) throw new Error('Invalid specialist action');
+      if (sa.kind === 'RECRUIT' && !SPECIALIST_MAP[sa.specialistId]) throw new Error('Invalid specialist career');
+    }
+    if (p.researchAction !== undefined && p.researchAction !== null) {
+      if (!p.researchAction || !TECH_MAP[p.researchAction.techId]) throw new Error('Invalid research target');
+    }
+    if (p.supplyAction !== undefined && p.supplyAction !== null) {
+      const sa = p.supplyAction;
+      if (!sa || !['STOCKPILE', 'RELEASE_RESERVE'].includes(sa.kind) || !COMMODITY_MAP[sa.commodity]) throw new Error('Invalid supply action');
+    }
+    if (p.taskforceAction !== undefined && p.taskforceAction !== null) {
+      const tf = p.taskforceAction;
+      if (!tf || ![0, 1].includes(tf.tfIndex) || !STRAIT_MAP[tf.straitId] || !TASKFORCE_MISSION_MAP[tf.mission]) throw new Error('Invalid taskforce action');
+    }
+    if (p.worldShockAction !== undefined && p.worldShockAction !== null) {
+      if (!p.worldShockAction || typeof p.worldShockAction.shockId !== 'string' || !/^WS\d{1,6}$/.test(p.worldShockAction.shockId)) throw new Error('Invalid world shock intervention');
+    }
+    if (p.geoProjectAction !== undefined && p.geoProjectAction !== null) {
+      const gp = p.geoProjectAction;
+      if (!gp || !GEO_PROJECT_MAP[gp.projectId] || ![4, 7].includes(gp.amount)) throw new Error('Invalid geography project contribution');
+    }
+    if (p.legacyAction !== undefined && p.legacyAction !== null) {
+      const la = p.legacyAction;
+      if (!la || typeof la.legacyId !== 'string' || !/^LG\d{1,6}$/.test(la.legacyId) || !['SALVAGE', 'PRESERVE', 'PUBLISH'].includes(la.choice)) throw new Error('Invalid maritime legacy choice');
+    }
+    if (p.covertAction !== undefined && p.covertAction !== null) {
+      const ca = p.covertAction;
+      if (!ca || !COVERT_OP_MAP[ca.opType]) throw new Error('Invalid covert operation');
+      if (ca.opType !== 'COUNTERINTEL' && (!BLOC_MAP[ca.targetId] || ca.targetId === nationId)) throw new Error('Invalid covert target');
+    }
     return p;
   }
   function resolveMatchVote(state,submissions) {
-    if(![5,10].includes(state.turn)||state.phase!=='RESOLUTION')throw new Error('No summit is due');
+    const summits = getSummitTurns(state.maxTurns || 15);
+    if(!summits.includes(state.turn)||state.phase!=='RESOLUTION')throw new Error('No summit is due');
     return confirmSummitVote(state,Object.fromEntries(Object.entries(submissions).map(([id,s])=>[id,s.vote])));
   }
   function viewFor(state,nationId) {
     if(!state.humanIds?.includes(nationId))throw new Error('Not a player in this match');
     const s=clone(state);s.humanId=nationId;s.cabinet=s.cabinets[nationId];Object.assign(s,s.playerMeta[nationId]);
+    s.covertOps = filterCovertForViewer(s, nationId);
     if(s.lastResolution) {
       const r=s.lastResolution,p=r.plans[nationId],b=s.blocs[nationId];
       r.ministryBriefs=r.ministryBriefs.filter(m=>m.blocId===nationId);
       r.bluffReport=r.ultReports[nationId];
+      r.economicAftermath=r.economicAftermathMap?.[nationId]||[];
       r.rivalLedger=Object.entries(r.plans).filter(([id])=>id!==nationId).map(([id,p])=>({id,code:s.blocs[id].code,name:s.blocs[id].name,flag:s.blocs[id].flag,priority:1,tag:'ORDERS',tagCol:TEAL,summary:p.orders.map(o=>ORDER_MAP[o].name).join(' + ')})).slice(0,6);
       r.dispatch.leadTitle=b.name+' completes its turn';r.dispatch.leadBody=p? p.orders.map(o=>ORDER_MAP[o].name).join(' + ')+'. Global tension: '+s.tension : 'Orders resolved.';
     }
@@ -876,7 +1103,17 @@ const Engine = (() => {
     };
   }
 
-  return { matchesConditions, cabinetModifiers, summitWeight, orderCost, computeStateHash, pickAIOrders, validatePlan, createMatch, beginMatchTurn, previewCable, resolveMatch, resolveMatchVote, viewFor, createInitialState, applyCableChoice, purgeCompromisedMinister, resolveTurn, advanceAfterResolution, computeSummitStances, confirmSummitVote, getDefcon, comboFor, getRivalIntel, runSelfTests };
+  return {
+    matchesConditions, cabinetModifiers, summitWeight, orderCost, computeStateHash, pickAIOrders,
+    validatePlan, createMatch, beginMatchTurn, previewCable, resolveMatch, resolveMatchVote, viewFor,
+    createInitialState, applyCableChoice, purgeCompromisedMinister, resolveTurn, advanceAfterResolution,
+    computeSummitStances, confirmSummitVote, getDefcon, comboFor, getRivalIntel, runSelfTests,
+    previewContract, assessTreatyOffer, getConcentration, portUpgradeCost, portUpgradeUpkeep,
+    contractCoverageCost, maxContractsFor, activeTreatiesFor, evaluateVictoryTracks, compareTieBreak,
+    computeDelegates, computeResilience, computeSoftPowerSway, assessCongressMotion, assessVoteCommitment,
+    specialistRank, isBlocEmbargoed, isLaneDemilitarized, activeResolutionOf,
+    hasTech, hasGeoProject, geoProjectOwner, straitDistance, filterCovertForViewer, spawnLegacySite
+  };
 })();
 
 

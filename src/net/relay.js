@@ -105,6 +105,7 @@ export class RelayClient {
     this.chatCursor=cursor;
     this.revision=result.revision;
     if(this.active(generation)) {
+      if(Array.isArray(result.covertView))await this.emit({type:'COVERT_VIEW',ops:result.covertView});
       await this.emit(result.room);
       this.ready=true;this.retries=0;this.onStatus('CONNECTED');
       if(result.desync)await this.emit({type:'DESYNC_ALERT',message:'State mismatch; reconnect to replay the canonical command log'});

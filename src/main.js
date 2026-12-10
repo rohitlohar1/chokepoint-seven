@@ -1,11 +1,25 @@
 import './styles/resolution.css';
 import './styles/relay.css';
 import './styles/social.css';
+import './styles/phase1.css';
 import {RoomHub, playerName, friendStandings, turnStandingsView} from './ui/room-hub.js';
 import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
+import {
+  renderContractSvgArcs, renderPortMapPins, renderContractsPane, renderPortsTreatiesPane,
+  renderVictoryMandatePane, renderStagedEconomicSummary, renderAftermathLedger, renderDebriefVictorySummary
+} from './ui/phase1-panels.js';
+import { renderCongressPane, renderDoctrineSpecialistsPane } from './ui/phase2-panels.js';
+import { renderCampaignPane, renderDebriefChronicle } from './ui/phase3-panels.js';
 import { createStorage, MAX_SAVE_BYTES } from "./game/storage.js";
 import { RelayClient } from "./net/relay.js";
-import { MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP, ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS, AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS, TEAL, RED, BLUE, AMBER, VIOLET, BONE, exportRules, applyExternalData } from "./game/data.js";
+import {
+  MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP,
+  ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS,
+  AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS,
+  CAMPAIGN_PRESETS_DEF, SCENARIOS_DEF, SCENARIO_MAP, getSummitTurns, getSummitDef, COVERT_OP_MAP,
+  PORTS_DEF, TREATY_TYPE_MAP, CONGRESS_RESOLUTION_MAP, SPECIALIST_MAP,
+  TEAL, RED, BLUE, AMBER, VIOLET, BONE, exportRules, applyExternalData
+} from "./game/data.js";
 import { Engine } from "./game/engine.js";
 // =========================================================================
 // 3. SOUND + STORAGE + DUAL-LAYER BUTTER-SMOOTH TRANSITION ENGINE
@@ -50,8 +64,63 @@ const UI = {
   difficulty: 'Standard', mode: 'SOLO', seedInput: String(crypto.getRandomValues(new Uint32Array(1))[0] || 20261208),
   roomCode: newRelayRoomCode(), displayName:'', cadence: '24H', savedMeta: null, state: null, showTour: false,
   cableOptKey: 'B', pickedOrders: ['pact', 'escort'], selectedStrait: 'malacca', selectedRival: 'EAR',
-  redPhonePick: null, ult: true, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1
+  redPhonePick: null, ult: true, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1,
+  tableTab: 'ORDERS',
+  mapLayers: { lanes: true, contracts: true, ports: true },
+  draftContract: { originId: 'SIN', destId: 'ROT', cargoId: 'containers', duration: 3, coverage: 'INSURED' },
+  stagedContract: null,
+  stagedPortProject: null,
+  draftTreaty: { partnerId: 'EUF', type: 'PASSAGE', compensation: 3, stance: 'AYE' },
+  stagedTreaty: null,
+  treatyResponses: {},
+  draftCongress: { type: 'DEMILITARIZED_LANE', targetId: 'hormuz' },
+  stagedCongressProposal: null,
+  congressVote: 'AYE',
+  stagedDoctrinePick: null,
+  stagedAuthorityAction: null,
+  stagedMegaprojectAction: null,
+  stagedSpecialistAction: null,
+  campaignTurns: 15,
+  scenarioId: 'STANDARD',
+  relayCovertOps: null,
+  stagedResearchAction: null,
+  stagedSupplyAction: null,
+  stagedTaskforceAction: null,
+  stagedWorldShockAction: null,
+  stagedGeoProjectAction: null,
+  stagedLegacyAction: null,
+  stagedCovertAction: null,
+  covertTargetId: 'EAR'
 };
+
+function resetPhase1Drafts(state) {
+  if (!state) return;
+  const me = state.blocs[state.humanId];
+  const originId = me?.homePortId || 'SIN';
+  const destId = PORTS_DEF.find(p => p.id !== originId)?.id || 'ROT';
+  const partnerId = BLOCS_DEF.find(b => b.id !== state.humanId)?.id || 'EUF';
+  UI.draftContract = { originId, destId, cargoId: 'containers', duration: 3, coverage: 'INSURED' };
+  UI.stagedContract = null;
+  UI.stagedPortProject = null;
+  UI.draftTreaty = { partnerId, type: 'PASSAGE', compensation: 3, stance: 'AYE' };
+  UI.stagedTreaty = null;
+  UI.treatyResponses = {};
+  UI.draftCongress = { type: 'DEMILITARIZED_LANE', targetId: me?.homeId || 'hormuz' };
+  UI.stagedCongressProposal = null;
+  UI.congressVote = 'AYE';
+  UI.stagedDoctrinePick = null;
+  UI.stagedAuthorityAction = null;
+  UI.stagedMegaprojectAction = null;
+  UI.stagedSpecialistAction = null;
+  UI.stagedResearchAction = null;
+  UI.stagedSupplyAction = null;
+  UI.stagedTaskforceAction = null;
+  UI.stagedWorldShockAction = null;
+  UI.stagedGeoProjectAction = null;
+  UI.stagedLegacyAction = null;
+  UI.stagedCovertAction = null;
+  UI.covertTargetId = partnerId;
+}
 
 const $ = (id) => document.getElementById(id);
 let MOUNTED_SCREEN = '', RADAR_CUR = [...BLOCS_DEF[6].radar], RADAR_RAF = null, TOAST_T = null;
@@ -93,13 +162,14 @@ function setPlayerView(id,state=UI.matchState) {
   UI.localNationId=id;UI.state=Engine.viewFor(state,id);
   UI.selectedStrait=UI.state.blocs[id].homeId;UI.selectedRival=id==='EAR'?'NAU':'EAR';
   UI.pickedOrders=['pact','escort'];UI.cableOptKey='B';UI.redPhonePick=null;UI.purgeRequested=false;
+  resetPhase1Drafts(UI.state);
 }
 function applyEntry(entry) {
   if(!UI.matchState)throw new Error('Match is not initialized');
   UI.matchState=entry.phase==='VOTE'?Engine.resolveMatchVote(UI.matchState,entry.submissions):Engine.resolveMatch(UI.matchState,entry.submissions);
 }
 function initialiseRoomMatch(room) {
-  UI.matchState=Engine.createMatch(room.seed,room.players,room.difficulty,'RELAY');
+  UI.matchState=Engine.createMatch(room.seed,room.players,room.difficulty,'RELAY',{maxTurns:room.maxTurns||15,scenarioId:room.scenarioId||'STANDARD'});
 }
 function showRelayRoom() {
   const room=UI.room;if(!room)return;
@@ -160,13 +230,16 @@ function connectRoom() {
         relay.send({type:'HASH_ACK',turn:msg.entry.turn,phase:msg.entry.phase,nationId,stateHash:Engine.computeStateHash(UI.matchState)});
       }else if(msg.type==='ROOM_CHAT') {
         roomHub.addMessages(msg.messages);
+      }else if(msg.type==='COVERT_VIEW') {
+        UI.relayCovertOps=msg.ops;
+        if(UI.state?.phase==='TABLE'&&UI.tableTab==='CAMPAIGN')patchTableScreen();
       }else if(msg.type==='DESYNC_ALERT') {
         showToast(msg.message);relay.disconnect();showRelayRecovery();
       }
     }
   });
   UI.relayStatus='CONNECTING';showRelayConnection();
-  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
+  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,maxTurns:UI.campaignTurns,scenarioId:UI.scenarioId,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
 }
 function showRelayRecovery() {
   showRelayConnection(true);
@@ -199,7 +272,7 @@ function localSubmit(plan,phase='ORDERS') {
 function restoreSave(saved) {
   Storage.applyRules(saved.rules);UI.state=saved.state;UI.mode=UI.state.mode;UI.matchSubmissions={};
   if(UI.mode==='HOTSEAT'){UI.matchState=saved.state;setPlayerView(saved.state.humanIds[0]);}
-  UI.selectedStrait=UI.state.blocs[UI.state.humanId].homeId;UI.selectedRival=UI.state.humanId==='EAR'?'NAU':'EAR';MOUNTED_SCREEN='';render();
+  UI.selectedStrait=UI.state.blocs[UI.state.humanId].homeId;UI.selectedRival=UI.state.humanId==='EAR'?'NAU':'EAR';resetPhase1Drafts(UI.state);MOUNTED_SCREEN='';render();
 }
 
 const radarPts = (vals) => vals.map((v, k) => {
@@ -280,7 +353,7 @@ function mountSelectShell() {
         <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
           <span style="font-weight:900;font-stretch:122%;font-size:16px;letter-spacing:0.12em">CHOKEPOINT</span>
           <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
-            <span class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8">15 TURNS · 6 STRAITS · 12 CAPITALS</span>
+            <span id="lobby-turns-meta" class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8">${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS</span>
             <div class="mono" style="display:inline-flex;border:1px solid #27304A;background:#0C111F;font-size:10px;font-weight:600">
               ${['SOLO','HOTSEAT','RELAY'].map(m => `<button class="pill-btn" data-mode="${m}" style="padding:5px 10px">${m}</button>`).join('')}
             </div>
@@ -328,6 +401,14 @@ function mountSelectShell() {
             <span id="sel-passive" style="font-size:20px;font-weight:900"></span>
             <span id="sel-text" style="font-size:13px;line-height:1.4;color:#C3CADB"></span>
           </div>
+          <div class="p1-mandate-box">
+            <div class="p1-mandate-head">
+              <span class="mono p1-mandate-kicker">NATIONAL MANDATE</span>
+              <span id="sel-mandate-title" class="p1-mandate-title"></span>
+            </div>
+            <span id="sel-mandate-adv" class="p1-mandate-adv"></span>
+            <span id="sel-mandate-draw" class="p1-mandate-draw"></span>
+          </div>
           <svg viewBox="0 0 320 250" role="img" aria-label="Starting capability radar" style="width:100%;max-width:270px;align-self:center">
             <polygon points="160,35 238,80 238,170 160,215 82,170 82,80" fill="none" stroke="#2C3652"></polygon>
             <polygon points="160,80 199,102.5 199,147.5 160,170 121,147.5 121,102.5" fill="none" stroke="#212A42"></polygon>
@@ -341,6 +422,16 @@ function mountSelectShell() {
           <span class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em">OPPOSITION</span>
           <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
             ${levels.map(([v, c]) => `<button class="pill-btn mono" data-diff="${v}" data-color="${c}" style="height:44px;text-align:center;border:1px solid ${c};font-size:12px;font-weight:600">${v}</button>`).join('')}
+          </div>
+          <div style="display:flex;flex-direction:column;gap:6px">
+            <span class="mono" style="font-size:11px;font-weight:500;color:#9AA3B8;letter-spacing:0.14em">CAMPAIGN LENGTH &amp; SCENARIO</span>
+            <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
+              ${CAMPAIGN_PRESETS_DEF.map(p => `<button class="pill-btn mono" data-campaign-turns="${p.maxTurns}" style="height:38px;text-align:center;border:1px solid #35405C;font-size:11px;font-weight:600">${p.maxTurns} TURNS</button>`).join('')}
+            </div>
+            <select id="lobby-scenario" class="p1-select" aria-label="Scenario preset">
+              ${SCENARIOS_DEF.map(sc => `<option value="${sc.id}" ${UI.scenarioId === sc.id ? 'selected' : ''}>${sc.name}${sc.seed ? ` (Seed ${sc.seed})` : ''}</option>`).join('')}
+            </select>
+            <span id="lobby-scenario-note" style="font-size:11px;color:#9AA3B8;line-height:1.4"></span>
           </div>
           <div style="display:flex;flex-direction:column;gap:6px">
             <div style="display:flex;align-items:center;gap:8px">
@@ -382,6 +473,19 @@ function patchSelectScreen() {
     el.setAttribute('aria-pressed', String(on));
     el.style.background = on ? c : 'transparent'; el.style.color = on ? '#070A12' : c;
   });
+  document.querySelectorAll('[data-campaign-turns]').forEach(el => {
+    const on = Number(el.dataset.campaignTurns) === UI.campaignTurns;
+    el.setAttribute('aria-pressed', String(on));
+    el.style.background = on ? TEAL : 'transparent'; el.style.color = on ? '#070A12' : '#C3CADB';
+    el.style.borderColor = on ? TEAL : '#35405C';
+  });
+  if ($('lobby-turns-meta')) {
+    $('lobby-turns-meta').textContent = `${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS`;
+  }
+  if ($('lobby-scenario-note')) {
+    const sc = SCENARIO_MAP[UI.scenarioId] || SCENARIO_MAP.STANDARD;
+    $('lobby-scenario-note').textContent = sc.summary;
+  }
   document.querySelectorAll('[data-mode]').forEach(el => {
     const on = el.dataset.mode === UI.mode;
     el.style.background = on ? TEAL : 'transparent'; el.style.color = on ? '#070A12' : '#9AA3B8';
@@ -392,6 +496,11 @@ function patchSelectScreen() {
   $('sel-name').textContent = sel.name;
   $('sel-passive').textContent = sel.passive;
   $('sel-text').textContent = sel.text;
+  if ($('sel-mandate-title') && sel.mandate) {
+    $('sel-mandate-title').textContent = sel.mandate.title;
+    $('sel-mandate-adv').textContent = '+ ' + sel.mandate.advantage;
+    $('sel-mandate-draw').textContent = '− ' + sel.mandate.drawback;
+  }
   morphLobbyRadar(sel.radar);
 }
 
@@ -697,7 +806,9 @@ function patchCableScreen() {
 // =========================================================================
 function mountTableShell() {
   const s = UI.state, me = s.blocs[s.humanId];
-  const nextSummitIn = s.turn < 5 ? 5 - s.turn : s.turn < 10 ? 10 - s.turn : 0;
+  const summitTurns = getSummitTurns(s.maxTurns || 15);
+  const nextSummit = summitTurns.find(t => t > s.turn) || 0;
+  const nextSummitIn = nextSummit ? nextSummit - s.turn : 0;
   const ranked = Object.values(s.blocs).sort((a, b) => b.power - a.power);
 
   $('app').innerHTML = `
@@ -711,9 +822,9 @@ function mountTableShell() {
         </div>
         <div style="flex:1 1 340px;display:flex;align-items:center;gap:16px;padding:0 20px">
           <span class="mono" style="font-size:12px;font-weight:600;white-space:nowrap">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns}</span></span>
-          <div role="img" aria-label="Turn timeline" style="display:flex;gap:3px;align-items:flex-end;flex:1 1 0;max-width:300px">
-            ${Array.from({ length: 15 }, (_, i) => {
-              const n = i + 1, sum = n === 5 || n === 10;
+          <div role="img" aria-label="Turn timeline" style="display:flex;gap:2px;align-items:flex-end;flex:1 1 0;max-width:300px">
+            ${Array.from({ length: s.maxTurns || 15 }, (_, i) => {
+              const n = i + 1, sum = summitTurns.includes(n);
               return `<span style="flex:1 1 0;height:${sum ? '18px' : '10px'};background:${n === s.turn ? BONE : sum ? VIOLET : n < s.turn ? '#6C7691' : '#27304A'}"></span>`;
             }).join('')}
           </div>
@@ -775,14 +886,25 @@ function mountTableShell() {
           <section aria-label="World map with councils and trade lanes" style="position:relative">
             <img src="${MAP_SVG_URI}" alt="World map with 12 councils and 6 chokepoints" style="display:block;width:100%;aspect-ratio:1200/578" />
             <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">
-              <g fill="none" stroke-linecap="round">
+              <g id="p1-lanes-layer" fill="none" stroke-linecap="round">
                 ${STRAITS_DEF.map(sd => `
                   <path id="lane-glow-${sd.id}" d="${sd.path}" stroke-width="7" stroke-opacity="0.16" style="transition:stroke 200ms ease"></path>
                   <path id="lane-line-${sd.id}" d="${sd.path}" stroke-width="3" style="transition:stroke 200ms ease"></path>`).join('')}
+              </g>
+              <g id="p1-contract-arcs" fill="none" stroke-linecap="round"></g>
+              <g fill="none" stroke-linecap="round">
                 <path id="aim-arc" d="" fill="none" stroke="#2FD6B5" stroke-width="2.5" stroke-dasharray="6 6" opacity="0" style="animation:aimBeam 1s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
                 <path id="rival-arc" d="" fill="none" stroke="#B58CFF" stroke-width="2" stroke-dasharray="4 6" opacity="0" style="animation:aimBeam 1.2s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
               </g>
             </svg>
+
+            <div class="p1-layer-bar mono" role="group" aria-label="Map layers">
+              <button data-map-layer="lanes" aria-pressed="true" class="p1-layer-btn">LANES</button>
+              <button data-map-layer="contracts" aria-pressed="true" class="p1-layer-btn">ROUTES</button>
+              <button data-map-layer="ports" aria-pressed="true" class="p1-layer-btn">PORTS</button>
+            </div>
+
+            <div id="p1-port-pins"></div>
 
             ${BLOCS_DEF.map(b => {
               const leftPct = ((b.capXY[0] / 1200) * 100).toFixed(2), topPct = ((b.capXY[1] / 578) * 100).toFixed(2);
@@ -815,7 +937,17 @@ function mountTableShell() {
             <span id="focus-note" class="mono" style="font-size:11px;color:#9AA3B8"></span>
           </div>
 
-          <section aria-label="Orders" style="padding:14px 20px 20px;display:flex;flex-direction:column;gap:18px">
+          <div class="p1-desk-tabs" role="tablist" aria-label="Table operations">
+            <button data-table-tab="ORDERS" role="tab" aria-selected="true" class="p1-desk-tab">Orders <span id="tab-badge-orders" class="mono p1-tab-pill">2</span></button>
+            <button data-table-tab="CONTRACTS" role="tab" aria-selected="false" class="p1-desk-tab">Contracts <span id="tab-badge-contracts" class="mono p1-tab-pill">0</span></button>
+            <button data-table-tab="PORTS" role="tab" aria-selected="false" class="p1-desk-tab">Ports &amp; Treaties <span id="tab-badge-ports" class="mono p1-tab-pill">0</span></button>
+            <button data-table-tab="CONGRESS" role="tab" aria-selected="false" class="p1-desk-tab">Congress <span id="tab-badge-congress" class="mono p1-tab-pill">0</span></button>
+            <button data-table-tab="DOCTRINE" role="tab" aria-selected="false" class="p1-desk-tab">Doctrine <span id="tab-badge-doctrine" class="mono p1-tab-pill">0</span></button>
+            <button data-table-tab="CAMPAIGN" role="tab" aria-selected="false" class="p1-desk-tab">Campaign <span id="tab-badge-campaign" class="mono p1-tab-pill">0</span></button>
+            <button data-table-tab="VICTORY" role="tab" aria-selected="false" class="p1-desk-tab">Victory <span id="tab-badge-victory" class="mono p1-tab-pill">4</span></button>
+          </div>
+
+          <section id="p1-pane-ORDERS" aria-label="Orders" style="padding:14px 20px 20px;display:flex;flex-direction:column;gap:18px">
             <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline">
               <h2 style="margin:0;font-size:13px;letter-spacing:0.14em;font-weight:800">YOUR HAND</h2>
               <span class="mono" style="font-size:11px;color:#9AA3B8">Play two cards (keys 1–8). Dashed cards fuse a Doctrine.</span>
@@ -834,6 +966,12 @@ function mountTableShell() {
                 </button>`).join('')}
             </div>
           </section>
+          <section id="p1-pane-CONTRACTS" class="p1-pane" aria-label="Shipping contracts" style="display:none"></section>
+          <section id="p1-pane-PORTS" class="p1-pane" aria-label="Ports and treaties" style="display:none"></section>
+          <section id="p1-pane-CONGRESS" class="p1-pane" aria-label="Maritime Congress and megaprojects" style="display:none"></section>
+          <section id="p1-pane-DOCTRINE" class="p1-pane" aria-label="Policy doctrines and specialist careers" style="display:none"></section>
+          <section id="p1-pane-CAMPAIGN" class="p1-pane" aria-label="Campaign tech, supply chains, fleets, and covert operations" style="display:none"></section>
+          <section id="p1-pane-VICTORY" class="p1-pane" aria-label="Victory tracks and mandate" style="display:none"></section>
         </main>
 
         <aside aria-label="Order slip and Cabinet" style="flex:1 1 352px;max-width:100%;border-left:1px solid #1E263A;padding:16px 20px;display:flex;flex-direction:column;gap:11px">
@@ -898,6 +1036,7 @@ function mountTableShell() {
           </div>
 
           <div style="margin-top:auto;display:flex;flex-direction:column;gap:8px">
+            <div id="p1-staged-slot"></div>
             <button data-act="seal-transmit" class="cta-btn" style="background:#FF5436;color:#070A12"><span>SEAL AND TRANSMIT</span><span aria-hidden="true">→</span></button>
             <span class="mono" style="font-size:10px;color:#9AA3B8">SEED ${s.seed} · GRAPH ${s.decisionGraph.length} NODES</span>
           </div>
@@ -1045,6 +1184,105 @@ function patchTableScreen() {
     const on = b.dataset.intent === UI.intent;
     b.style.background = on ? BONE : 'transparent'; b.style.color = on ? '#070A12' : BONE;
   });
+
+  // Phase 1 map layers, contract arcs, port hubs, operations desk & staged summary
+  const lanesLayer = $('p1-lanes-layer');
+  if (lanesLayer) lanesLayer.style.opacity = UI.mapLayers.lanes ? '1' : '0.18';
+  document.querySelectorAll('[data-map-layer]').forEach(b => {
+    b.setAttribute('aria-pressed', String(Boolean(UI.mapLayers[b.dataset.mapLayer])));
+  });
+  const contractArcs = $('p1-contract-arcs');
+  if (contractArcs) {
+    const showDraft = UI.tableTab === 'CONTRACTS' ? UI.draftContract : UI.stagedContract;
+    contractArcs.innerHTML = renderContractSvgArcs(s, showDraft, UI.mapLayers.contracts);
+  }
+  const portPins = $('p1-port-pins');
+  if (portPins) portPins.innerHTML = renderPortMapPins(s, UI.mapLayers.ports);
+
+  const ownContracts = (s.contracts || []).filter(c => c.ownerId === s.humanId);
+  const conc = Engine.getConcentration(s, s.humanId);
+  const myTreaties = Engine.activeTreatiesFor(s, s.humanId);
+  const incomingOffers = (s.treatyOffers || []).filter(o => o.partnerId === s.humanId);
+  const activeHolders = Object.values(s.victory?.holds || {}).filter(h => h.count > 0).length;
+
+  if ($('tab-badge-orders')) $('tab-badge-orders').textContent = String(UI.pickedOrders.length);
+  if ($('tab-badge-contracts')) {
+    $('tab-badge-contracts').textContent = `${ownContracts.length}/${Engine.maxContractsFor(s, s.humanId)}`;
+    $('tab-badge-contracts').classList.toggle('warn', conc.warning);
+  }
+  if ($('tab-badge-ports')) {
+    $('tab-badge-ports').textContent = incomingOffers.length ? `${incomingOffers.length}!` : String(myTreaties.length + (s.ports?.[s.humanId]?.upgrades?.length || 0));
+    $('tab-badge-ports').classList.toggle('warn', incomingOffers.length > 0);
+  }
+  if ($('tab-badge-congress')) {
+    const hasVote = Boolean(s.congress?.floorMotion);
+    $('tab-badge-congress').textContent = hasVote ? 'VOTE' : String((s.congress?.activeResolutions?.length || 0) + (s.megaproject ? 1 : 0));
+    $('tab-badge-congress').classList.toggle('warn', hasVote);
+  }
+  if ($('tab-badge-doctrine')) {
+    const myDoc = s.doctrines?.[s.humanId];
+    const mySp = s.softPower?.[s.humanId] || 0;
+    $('tab-badge-doctrine').textContent = myDoc?.id ? `SP ${mySp}` : 'NEW';
+    $('tab-badge-doctrine').classList.toggle('warn', !myDoc?.id);
+  }
+  if ($('tab-badge-campaign')) {
+    const shockCount = (s.worldShocks || []).length;
+    const techCount = s.research?.[s.humanId]?.unlocked?.length || 0;
+    const lowSupply = (s.supplyChains?.[s.humanId]?.lastShortages || []).length;
+    $('tab-badge-campaign').textContent = shockCount > 0 ? `!${shockCount}` : lowSupply > 0 ? 'LOW' : `T${techCount}`;
+    $('tab-badge-campaign').classList.toggle('warn', shockCount > 0 || lowSupply > 0);
+  }
+  if ($('tab-badge-victory')) {
+    $('tab-badge-victory').textContent = activeHolders > 0 ? 'HOLD' : `T${s.turn}`;
+    $('tab-badge-victory').classList.toggle('warn', activeHolders > 0);
+  }
+
+  document.querySelectorAll('[data-table-tab]').forEach(b => {
+    b.setAttribute('aria-selected', String(b.dataset.tableTab === UI.tableTab));
+  });
+  for (const tab of ['ORDERS', 'CONTRACTS', 'PORTS', 'CONGRESS', 'DOCTRINE', 'CAMPAIGN', 'VICTORY']) {
+    const pane = $('p1-pane-' + tab);
+    if (pane) pane.style.display = UI.tableTab === tab ? 'flex' : 'none';
+  }
+  if (UI.tableTab === 'CONTRACTS' && $('p1-pane-CONTRACTS')) {
+    $('p1-pane-CONTRACTS').innerHTML = renderContractsPane(s, UI.draftContract, UI.stagedContract);
+  } else if (UI.tableTab === 'PORTS' && $('p1-pane-PORTS')) {
+    $('p1-pane-PORTS').innerHTML = renderPortsTreatiesPane(s, UI.stagedPortProject, UI.draftTreaty, UI.stagedTreaty, UI.treatyResponses);
+  } else if (UI.tableTab === 'CONGRESS' && $('p1-pane-CONGRESS')) {
+    $('p1-pane-CONGRESS').innerHTML = renderCongressPane(s, UI.draftCongress, UI.stagedCongressProposal, UI.congressVote, UI.stagedAuthorityAction, UI.stagedMegaprojectAction);
+  } else if (UI.tableTab === 'DOCTRINE' && $('p1-pane-DOCTRINE')) {
+    $('p1-pane-DOCTRINE').innerHTML = renderDoctrineSpecialistsPane(s, UI.stagedDoctrinePick, UI.stagedSpecialistAction);
+  } else if (UI.tableTab === 'CAMPAIGN' && $('p1-pane-CAMPAIGN')) {
+    $('p1-pane-CAMPAIGN').innerHTML = renderCampaignPane(s, {
+      researchAction: UI.stagedResearchAction,
+      supplyAction: UI.stagedSupplyAction,
+      taskforceAction: UI.stagedTaskforceAction,
+      worldShockAction: UI.stagedWorldShockAction,
+      geoProjectAction: UI.stagedGeoProjectAction,
+      legacyAction: UI.stagedLegacyAction,
+      covertAction: UI.stagedCovertAction,
+      covertTargetId: UI.covertTargetId
+    }, UI.relayCovertOps);
+  } else if (UI.tableTab === 'VICTORY' && $('p1-pane-VICTORY')) {
+    $('p1-pane-VICTORY').innerHTML = renderVictoryMandatePane(s);
+  }
+  if ($('p1-staged-slot')) {
+    $('p1-staged-slot').innerHTML = renderStagedEconomicSummary(s, UI.stagedContract, UI.stagedPortProject, UI.stagedTreaty, UI.treatyResponses, {
+      doctrinePick: UI.stagedDoctrinePick,
+      congressProposal: UI.stagedCongressProposal,
+      congressVote: s.congress?.floorMotion ? UI.congressVote : null,
+      authorityAction: UI.stagedAuthorityAction,
+      megaprojectAction: UI.stagedMegaprojectAction,
+      specialistAction: UI.stagedSpecialistAction,
+      researchAction: UI.stagedResearchAction,
+      supplyAction: UI.stagedSupplyAction,
+      taskforceAction: UI.stagedTaskforceAction,
+      worldShockAction: UI.stagedWorldShockAction,
+      geoProjectAction: UI.stagedGeoProjectAction,
+      legacyAction: UI.stagedLegacyAction,
+      covertAction: UI.stagedCovertAction
+    });
+  }
 }
 
 // =========================================================================
@@ -1052,7 +1290,8 @@ function patchTableScreen() {
 // =========================================================================
 function mountResolutionShell() {
   const s=UI.state, res=s.lastResolution, defCol=DEFCON_META[res.defconNow].color;
-  const nextLabel=s.turn>=s.maxTurns?'FINAL DEBRIEF':(s.turn===5||s.turn===10)?'ENTER GLOBAL SUMMIT':`CONTINUE TO TURN ${s.turn+1}`;
+  const isSummit = getSummitTurns(s.maxTurns || 15).includes(s.turn);
+  const nextLabel=s.turn>=s.maxTurns?'FINAL DEBRIEF':isSummit?'ENTER GLOBAL SUMMIT':`CONTINUE TO TURN ${s.turn+1}`;
   const rivals=res.rivalLedger||[], ripples=res.causalRipples||[], allChains=s.consequenceHistory||[];
   $('app').innerHTML=`
     <div class="resolution-page" style="--resolution-accent:${defCol}">
@@ -1093,6 +1332,7 @@ function mountResolutionShell() {
                   <g fill="none" stroke-width="3" stroke-linecap="round">
                     ${STRAITS_DEF.map(sd=>{const st=STATE_STYLE[s.straits[sd.id].status];return `<path stroke="${st.color}" stroke-dasharray="${st.dash}" style="animation:${st.anim}" d="${sd.path}"></path>`;}).join('')}
                   </g>
+                  <g fill="none" stroke-linecap="round">${renderContractSvgArcs(s, null, true)}</g>
                 </svg>
                 <div id="res-shockwave" class="resolution-shockwave" aria-hidden="true">
                   ${[1,2,3].map((n)=>`<span id="rw-${n}" class="resolution-wave" style="animation-delay:${(n-1)*0.8}s"></span>`).join('')}
@@ -1125,6 +1365,7 @@ function mountResolutionShell() {
           <section class="resolution-reports" aria-label="Resolution reports">
             <div class="resolution-report-tabs" role="tablist" aria-label="Resolution reports">
               <button id="res-tab-BRIEFING" data-res-tab="BRIEFING" role="tab" aria-controls="rtab-BRIEFING" class="mono pill-btn">CABINET <span>${(res.ministryBriefs||[]).length}</span></button>
+              <button id="res-tab-ECONOMY" data-res-tab="ECONOMY" role="tab" aria-controls="rtab-ECONOMY" class="mono pill-btn">ECONOMY <span>${(res.economicAftermath||[]).length}</span></button>
               <button id="res-tab-RIVALS" data-res-tab="RIVALS" role="tab" aria-controls="rtab-RIVALS" class="mono pill-btn">RIVAL MOVES <span>${rivals.length}</span></button>
               <button id="res-tab-CAUSAL" data-res-tab="CAUSAL" role="tab" aria-controls="rtab-CAUSAL" class="mono pill-btn">CAUSAL WEB <span>${s.decisionGraph.length}</span></button>
             </div>
@@ -1134,6 +1375,9 @@ function mountResolutionShell() {
                   <div class="mono resolution-report-meta"><span>${mb.min}</span><span>${mb.who}</span></div>
                   <p>${mb.act}</p>
                 </article>`).join('')}
+            </div>
+            <div id="rtab-ECONOMY" class="resolution-causal-panel" role="tabpanel" aria-labelledby="res-tab-ECONOMY" style="display:none">
+              ${renderAftermathLedger(s)}
             </div>
             <div id="rtab-RIVALS" class="resolution-report-grid" role="tabpanel" aria-labelledby="res-tab-RIVALS" style="display:none">
               ${rivals.map(r=>`
@@ -1198,6 +1442,7 @@ function patchResolutionScreen() {
     b.style.background = on ? '#121829' : 'transparent';
   });
   $('rtab-BRIEFING').style.display = activeTab === 'BRIEFING' ? 'grid' : 'none';
+  if ($('rtab-ECONOMY')) $('rtab-ECONOMY').style.display = activeTab === 'ECONOMY' ? 'flex' : 'none';
   $('rtab-RIVALS').style.display   = activeTab === 'RIVALS'   ? 'grid' : 'none';
   $('rtab-CAUSAL').style.display   = activeTab === 'CAUSAL'   ? 'flex' : 'none';
 }
@@ -1206,7 +1451,7 @@ function patchResolutionScreen() {
 // 8. SCREEN 05 · GLOBAL SUMMIT
 // =========================================================================
 function mountSummitShell() {
-  const s = UI.state, def = SUMMIT_DEFS[s.turn] || SUMMIT_DEFS[10];
+  const s = UI.state, def = getSummitDef(s.turn, s.maxTurns || 15);
   $('app').innerHTML = `
     <div style="min-height:100vh;display:flex;flex-direction:column;border-top:4px solid #B58CFF">
       <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;min-height:60px;padding:0 20px;border-bottom:1px solid #1E263A">
@@ -1226,7 +1471,7 @@ function mountSummitShell() {
           </div>
           <div style="width:100%;max-width:780px;display:flex;flex-wrap:wrap;gap:8px;margin-top:auto">
             <div style="flex:1 1 300px;border-top:4px solid #2FD6B5;background:#121829;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
-              <span class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">IF PASSED · TURNS ${s.turn + 1}–15</span>
+              <span class="mono" style="font-size:10px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">IF PASSED · TURNS ${s.turn + 1}–${s.maxTurns || 15}</span>
               <span style="font-size:14px;line-height:1.4">${def.passText}</span>
             </div>
             <div style="flex:1 1 300px;border-top:4px solid #FF5436;background:#121829;padding:14px 16px;display:flex;flex-direction:column;gap:6px">
@@ -1303,9 +1548,15 @@ function patchSummitScreen() {
 // =========================================================================
 function mountDebriefShell() {
   const s = UI.state, me = s.blocs[s.humanId];
-  const ranked = Object.values(s.blocs).sort((a, b) => b.power - a.power);
+  const ranked = Object.values(s.blocs).sort((a, b) => Engine.compareTieBreak(s, a.id, b.id));
   const myRank = ranked.findIndex(b => b.id === s.humanId) + 1;
-  const winner = ranked[0], rival2 = ranked[1]?.id === s.humanId ? ranked[2] : ranked[1];
+  const winner = (s.victory?.winnerId && s.blocs[s.victory.winnerId]) ? s.blocs[s.victory.winnerId] : ranked[0];
+  const rival2 = ranked[0]?.id === s.humanId ? ranked[1] : (ranked[1]?.id === s.humanId ? ranked[2] : ranked[1]);
+  const youWon = winner.id === me.id;
+  const winTrackLabel = s.victory?.winTrack === 'TRADE' ? 'Trade Leadership'
+    : s.victory?.winTrack === 'DIPLOMACY' ? 'Diplomatic Leadership'
+    : s.victory?.winTrack === 'SECURITY' ? 'Maritime Security'
+    : s.victory?.winTrack === 'INFLUENCE' ? 'Coalition Influence' : 'First Chair';
   const totalSteps = Math.max(1, s.straitHistory[0].length), stMap = { o: 'open', e: 'escorted', c: 'contested', b: 'blockaded' };
   UI.debriefTurn=totalSteps;
   const histYou = s.powerHistory[me.id] || [me.power], histWin = s.powerHistory[winner.id] || [winner.power], histR2 = s.powerHistory[rival2.id] || [rival2.power];
@@ -1322,7 +1573,7 @@ function mountDebriefShell() {
       <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;padding:16px 28px;border-bottom:1px solid #1E263A">
         <div style="display:flex;flex-direction:column;gap:6px">
           <span class="mono" style="font-size:11px;color:#9AA3B8;letter-spacing:0.14em">FINAL · TURN ${s.turn} OF ${s.maxTurns} · ${s.decisionGraph.length} CAUSAL NODES</span>
-          <h1 style="margin:0;font-size:32px;font-weight:900;font-stretch:116%">${myRank === 1 ? 'First chair. <span style="color:#2FD6B5">You held the straits.</span>' : `Rank #${myRank}. <span style="color:#FF5436">${winner.power - me.power} points behind ${winner.name}.</span>`}</h1>
+          <h1 style="margin:0;font-size:32px;font-weight:900;font-stretch:116%">${youWon ? `${winTrackLabel}. <span style="color:#2FD6B5">You held the straits.</span>` : `Rank #${myRank}. <span style="color:#FF5436">${winner.name} claimed ${winTrackLabel}.</span>`}</h1>
         </div>
         <div class="mono" style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;font-weight:600">
           <button data-act="export" style="height:48px;padding:0 18px;border:1px solid #F2EFE6">EXPORT .JSON.GZ</button>
@@ -1403,6 +1654,8 @@ function mountDebriefShell() {
               <text x="180" y="236">INFLUENCE</text><text x="66" y="184">STABILITY</text><text x="66" y="78">REACH</text>
             </g>
           </svg>
+          ${renderDebriefVictorySummary(s)}
+          ${renderDebriefChronicle(s)}
           <span class="mono" style="margin-top:auto;font-size:10px;color:#9AA3B8">SEED ${s.seed} · FINAL STATE ${s.hash} · AUTOSAVED</span>
         </aside>
       </main>
@@ -1499,6 +1752,127 @@ document.body.addEventListener('click', (e) => {
   }
   if (d.stake) { Sound.click(); UI.stake = Number(d.stake); return patchTableScreen(); }
   if (d.intent) { Sound.click(); UI.intent = d.intent; return patchTableScreen(); }
+  if (d.tableTab) { Sound.click(); UI.tableTab = d.tableTab; return patchTableScreen(); }
+  if (d.mapLayer) { Sound.click(); UI.mapLayers[d.mapLayer] = !UI.mapLayers[d.mapLayer]; return patchTableScreen(); }
+  if (d.pickPort) {
+    Sound.click();
+    if (d.pickPort !== UI.draftContract.originId) {
+      UI.draftContract.destId = d.pickPort;
+    } else {
+      UI.draftContract.destId = PORTS_DEF.find(p => p.id !== d.pickPort)?.id || UI.draftContract.destId;
+    }
+    UI.tableTab = 'CONTRACTS';
+    return patchTableScreen();
+  }
+  if (d.p1Cargo) { Sound.click(); UI.draftContract.cargoId = d.p1Cargo; if (UI.stagedContract) UI.stagedContract = { ...UI.draftContract }; return patchTableScreen(); }
+  if (d.p1Dur) { Sound.click(); UI.draftContract.duration = Number(d.p1Dur); if (UI.stagedContract) UI.stagedContract = { ...UI.draftContract }; return patchTableScreen(); }
+  if (d.p1Cov) { Sound.click(); UI.draftContract.coverage = d.p1Cov; if (UI.stagedContract) UI.stagedContract = { ...UI.draftContract }; return patchTableScreen(); }
+  if (d.stagePort) { Sound.click(); UI.stagedPortProject = UI.stagedPortProject === d.stagePort ? null : d.stagePort; return patchTableScreen(); }
+  if (d.p1Ttype) {
+    Sound.click();
+    UI.draftTreaty.type = d.p1Ttype;
+    const def = TREATY_TYPE_MAP[d.p1Ttype];
+    if (def && !def.allowedComp.includes(UI.draftTreaty.compensation)) UI.draftTreaty.compensation = def.defaultComp;
+    if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty };
+    return patchTableScreen();
+  }
+  if (d.p1Tcomp !== undefined) { Sound.click(); UI.draftTreaty.compensation = Number(d.p1Tcomp); if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
+  if (d.p1Tstance) { Sound.click(); UI.draftTreaty.stance = d.p1Tstance; if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
+  if (d.p2Cvote) { Sound.click(); UI.congressVote = d.p2Cvote; return patchTableScreen(); }
+  if (d.p2Ctype) {
+    Sound.click();
+    UI.draftCongress.type = d.p2Ctype;
+    if (d.p2Ctype === 'EMBARGO') UI.draftCongress.targetId = BLOCS_DEF.find(b => b.id !== UI.state.humanId)?.id || 'EAR';
+    else if (d.p2Ctype === 'DEMILITARIZED_LANE') UI.draftCongress.targetId = UI.state.blocs[UI.state.humanId].homeId;
+    else if (d.p2Ctype === 'REPEAL') UI.draftCongress.targetId = UI.state.congress?.activeResolutions?.[0]?.id || null;
+    else UI.draftCongress.targetId = null;
+    if (UI.stagedCongressProposal) UI.stagedCongressProposal = { ...UI.draftCongress };
+    return patchTableScreen();
+  }
+  if (d.p2MegaContrib !== undefined) {
+    Sound.click();
+    const amt = Number(d.p2MegaContrib);
+    UI.stagedMegaprojectAction = (UI.stagedMegaprojectAction?.kind === 'CONTRIBUTE' && UI.stagedMegaprojectAction.amount === amt) ? null : { kind: 'CONTRIBUTE', amount: amt };
+    return patchTableScreen();
+  }
+  if (d.p2MegaPropose) {
+    Sound.click();
+    UI.stagedMegaprojectAction = (UI.stagedMegaprojectAction?.kind === 'PROPOSE' && UI.stagedMegaprojectAction.projectId === d.p2MegaPropose) ? null : { kind: 'PROPOSE', projectId: d.p2MegaPropose };
+    return patchTableScreen();
+  }
+  if (d.p2Auth) {
+    Sound.click();
+    UI.stagedAuthorityAction = UI.stagedAuthorityAction?.authId === d.p2Auth ? null : { authId: d.p2Auth, kind: 'PATRONAGE' };
+    return patchTableScreen();
+  }
+  if (d.p2Doc) {
+    Sound.click();
+    UI.stagedDoctrinePick = (UI.stagedDoctrinePick?.doctrineId === d.p2Doc && !UI.stagedDoctrinePick?.branchId) ? null : { doctrineId: d.p2Doc, branchId: null };
+    return patchTableScreen();
+  }
+  if (d.p2Branch) {
+    Sound.click();
+    const [doctrineId, branchId] = d.p2Branch.split(':');
+    UI.stagedDoctrinePick = UI.stagedDoctrinePick?.branchId === branchId ? null : { doctrineId, branchId };
+    return patchTableScreen();
+  }
+  if (d.p2SpecRecruit) {
+    Sound.click();
+    UI.stagedSpecialistAction = (UI.stagedSpecialistAction?.kind === 'RECRUIT' && UI.stagedSpecialistAction.specialistId === d.p2SpecRecruit) ? null : { kind: 'RECRUIT', specialistId: d.p2SpecRecruit };
+    return patchTableScreen();
+  }
+  if (d.p2SpecIntervene) {
+    Sound.click();
+    UI.stagedSpecialistAction = UI.stagedSpecialistAction?.kind === 'INTERVENE' ? null : { kind: 'INTERVENE' };
+    return patchTableScreen();
+  }
+  if (d.campaignTurns) {
+    Sound.click();
+    UI.campaignTurns = Number(d.campaignTurns) || 15;
+    return patchSelectScreen();
+  }
+  if (d.p3Research) {
+    Sound.click();
+    UI.stagedResearchAction = UI.stagedResearchAction?.techId === d.p3Research ? null : { techId: d.p3Research };
+    return patchTableScreen();
+  }
+  if (d.p3Supply) {
+    Sound.click();
+    const [kind, commodity] = d.p3Supply.split(':');
+    UI.stagedSupplyAction = (UI.stagedSupplyAction?.kind === kind && UI.stagedSupplyAction?.commodity === commodity) ? null : { kind, commodity };
+    return patchTableScreen();
+  }
+  if (d.p3Shock) {
+    Sound.click();
+    UI.stagedWorldShockAction = UI.stagedWorldShockAction?.shockId === d.p3Shock ? null : { shockId: d.p3Shock };
+    return patchTableScreen();
+  }
+  if (d.p3Geo) {
+    Sound.click();
+    const [projectId, amt] = d.p3Geo.split(':');
+    const amount = Number(amt) === 7 ? 7 : 4;
+    UI.stagedGeoProjectAction = (UI.stagedGeoProjectAction?.projectId === projectId && UI.stagedGeoProjectAction?.amount === amount) ? null : { projectId, amount };
+    return patchTableScreen();
+  }
+  if (d.p3Legacy) {
+    Sound.click();
+    const [legacyId, choice] = d.p3Legacy.split(':');
+    UI.stagedLegacyAction = (UI.stagedLegacyAction?.legacyId === legacyId && UI.stagedLegacyAction?.choice === choice) ? null : { legacyId, choice };
+    return patchTableScreen();
+  }
+  if (d.p3Covert) {
+    Sound.click();
+    const opType = d.p3Covert;
+    UI.stagedCovertAction = UI.stagedCovertAction?.opType === opType ? null : { opType, targetId: opType === 'COUNTERINTEL' ? UI.state.humanId : UI.covertTargetId };
+    return patchTableScreen();
+  }
+  if (d.treatyResp) {
+    Sound.click();
+    const [oid, choice] = d.treatyResp.split(':');
+    if (UI.treatyResponses[oid] === choice) delete UI.treatyResponses[oid];
+    else UI.treatyResponses[oid] = choice;
+    return patchTableScreen();
+  }
   if (d.resTier !== undefined) { Sound.click(); UI.resTierIdx = Number(d.resTier); return patchResolutionScreen(); }
   if (d.vote) { Sound.click(); UI.summitVote = d.vote; return patchSummitScreen(); }
   if (d.tapeTurn) { Sound.click(); UI.debriefTurn = Number(d.tapeTurn); return patchDebriefScreen(); }
@@ -1545,11 +1919,13 @@ document.body.addEventListener('click', (e) => {
     case 'launch': {
       Sound.confirm();
       const chosen = BLOCS_DEF[UI.lobbyIdx];
+      const opts = { maxTurns: UI.campaignTurns || 15, scenarioId: UI.scenarioId || 'STANDARD' };
       if(UI.mode==='RELAY'){connectRoom();break;}
-      if(UI.mode==='HOTSEAT'){UI.matchState=Engine.createMatch(UI.seedInput,UI.hotseatIds.map(nationId=>({nationId,cabinet:{...UI.cabinetDraft}})),UI.difficulty,'HOTSEAT');UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
-      UI.state = Engine.createInitialState(UI.seedInput, chosen.id, UI.difficulty, 'SOLO', { ...UI.cabinetDraft });
+      if(UI.mode==='HOTSEAT'){UI.matchState=Engine.createMatch(UI.seedInput,UI.hotseatIds.map(nationId=>({nationId,cabinet:{...UI.cabinetDraft}})),UI.difficulty,'HOTSEAT',opts);UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
+      UI.state = Engine.createInitialState(UI.seedInput, chosen.id, UI.difficulty, 'SOLO', { ...UI.cabinetDraft }, opts);
       UI.cableOptKey = 'B'; UI.pickedOrders = ['pact', 'escort']; UI.redPhonePick = null;
       UI.selectedStrait = chosen.homeId; UI.selectedRival = chosen.id === 'EAR' ? 'NAU' : 'EAR';
+      UI.tableTab = 'ORDERS'; resetPhase1Drafts(UI.state);
       UI.defconPreview = null; Storage.save(UI.state); render(); break;
     }
     case 'send-cable': if(UI.state?.phase!=='CABLE')break;Sound.confirm();UI.state=UI.state.mode==='SOLO'?Engine.applyCableChoice(UI.state,UI.cableOptKey):Engine.previewCable(UI.matchState,UI.localNationId,UI.cableOptKey);UI.redPhonePick=null;if(UI.state.mode==='SOLO')Storage.save(UI.state);render();break;
@@ -1562,25 +1938,87 @@ document.body.addEventListener('click', (e) => {
         Storage.save(UI.state); patchTableScreen(); showToast(`Purged ${mId.toUpperCase()} mole!`);
       } break;
     case 'toggle-ult': Sound.click(); UI.ult = !UI.ult; patchTableScreen(); break;
+    case 'toggle-stage-contract': {
+      Sound.click();
+      if (UI.stagedContract) { UI.stagedContract = null; }
+      else { UI.stagedContract = { ...UI.draftContract }; }
+      patchTableScreen(); break;
+    }
+    case 'toggle-stage-treaty': {
+      Sound.click();
+      if (UI.stagedTreaty) { UI.stagedTreaty = null; }
+      else { UI.stagedTreaty = { ...UI.draftTreaty }; }
+      patchTableScreen(); break;
+    }
+    case 'toggle-stage-congress': {
+      Sound.click();
+      if (UI.stagedCongressProposal) { UI.stagedCongressProposal = null; }
+      else { UI.stagedCongressProposal = { ...UI.draftCongress }; }
+      patchTableScreen(); break;
+    }
+    case 'open-vote-commit': {
+      Sound.click();
+      UI.draftTreaty.type = 'VOTE_COMMITMENT';
+      UI.draftTreaty.compensation = 2;
+      UI.draftTreaty.stance = UI.congressVote === 'NAY' ? 'NAY' : 'AYE';
+      UI.tableTab = 'PORTS';
+      patchTableScreen(); break;
+    }
     case 'export': Sound.click();if(UI.state.mode==='RELAY'){showToast('Relay progress is stored by the server; rejoin this room to resume');break;}Storage.exportGzip(UI.matchState||UI.state).then(()=>showToast('Save exported')).catch(e=>showToast(e.message));break;
     case 'copy-seed': Sound.confirm(); copyTextSafe(`CHOKEPOINT SEED ${UI.state.seed} (${UI.state.difficulty}) // HASH ${UI.state.hash}`); showToast('Copied Seed Challenge'); break;
     case 'seal-transmit': {
       if(UI.state?.phase!=='TABLE')break;
-      const cost=UI.pickedOrders.reduce((n,order)=>n+Engine.orderCost(UI.state,UI.state.humanId,order),0);if(cost>UI.state.blocs[UI.state.humanId].stats.treasury)throw new Error('Not enough Treasury to fund these orders');
-      const plan={crisisChoice:UI.cableOptKey,orders:[...UI.pickedOrders],straitId:UI.selectedStrait,rivalId:UI.selectedRival,ult:UI.ult,stake:UI.stake,intent:UI.intent,redPhone:UI.redPhonePick,purge:Boolean(UI.purgeRequested)};
+      const orderCostTotal=UI.pickedOrders.reduce((n,order)=>n+Engine.orderCost(UI.state,UI.state.humanId,order),0);
+      const contractCost=UI.stagedContract?(Engine.previewContract(UI.state,UI.state.humanId,UI.stagedContract)?.upfrontCost||0):0;
+      const portCost=UI.stagedPortProject?Engine.portUpgradeCost(UI.state,UI.state.humanId,UI.stagedPortProject):0;
+      const treatyCost=UI.stagedTreaty?UI.stagedTreaty.compensation:0;
+      const congressCost=UI.stagedCongressProposal?(CONGRESS_RESOLUTION_MAP[UI.stagedCongressProposal.type]?.cost||0):0;
+      const authCost=UI.stagedAuthorityAction?4:0;
+      const megaCost=UI.stagedMegaprojectAction?.kind==='CONTRIBUTE'?UI.stagedMegaprojectAction.amount:0;
+      const specCost=UI.stagedSpecialistAction?.kind==='RECRUIT'?(SPECIALIST_MAP[UI.stagedSpecialistAction.specialistId]?.recruitCost||4):0;
+      const researchCost=UI.stagedResearchAction?4:0;
+      const supplyCost=UI.stagedSupplyAction?.kind==='STOCKPILE'?3:0;
+      const shockCost=UI.stagedWorldShockAction?4:0;
+      const geoCost=UI.stagedGeoProjectAction?UI.stagedGeoProjectAction.amount:0;
+      const covertCost=(UI.stagedCovertAction&&UI.state.mode!=='RELAY')?(COVERT_OP_MAP[UI.stagedCovertAction.opType]?.cost||3):0;
+      const totalUpfront=orderCostTotal+contractCost+portCost+treatyCost+congressCost+authCost+megaCost+specCost+researchCost+supplyCost+shockCost+geoCost+covertCost;
+      if(totalUpfront>UI.state.blocs[UI.state.humanId].stats.treasury)throw new Error(`Not enough Treasury (${totalUpfront} TR needed for orders and staged deals)`);
+      const plan={
+        crisisChoice:UI.cableOptKey,orders:[...UI.pickedOrders],straitId:UI.selectedStrait,rivalId:UI.selectedRival,
+        ult:UI.ult,stake:UI.stake,intent:UI.intent,redPhone:UI.redPhonePick,purge:Boolean(UI.purgeRequested)
+      };
+      if(UI.stagedContract)plan.contract={...UI.stagedContract};
+      if(UI.stagedPortProject)plan.portProject=UI.stagedPortProject;
+      if(UI.stagedTreaty)plan.treatyProposal={...UI.stagedTreaty};
+      if(Object.keys(UI.treatyResponses).length)plan.treatyResponses={...UI.treatyResponses};
+      if(UI.stagedDoctrinePick)plan.doctrinePick={...UI.stagedDoctrinePick};
+      if(UI.stagedCongressProposal)plan.congressProposal={...UI.stagedCongressProposal};
+      if(UI.state.congress?.floorMotion)plan.congressVote=UI.congressVote;
+      if(UI.stagedAuthorityAction)plan.authorityAction={...UI.stagedAuthorityAction};
+      if(UI.stagedMegaprojectAction)plan.megaprojectAction={...UI.stagedMegaprojectAction};
+      if(UI.stagedSpecialistAction)plan.specialistAction={...UI.stagedSpecialistAction};
+      if(UI.stagedResearchAction)plan.researchAction={...UI.stagedResearchAction};
+      if(UI.stagedSupplyAction)plan.supplyAction={...UI.stagedSupplyAction};
+      if(UI.stagedTaskforceAction)plan.taskforceAction={...UI.stagedTaskforceAction};
+      if(UI.stagedWorldShockAction)plan.worldShockAction={...UI.stagedWorldShockAction};
+      if(UI.stagedGeoProjectAction)plan.geoProjectAction={...UI.stagedGeoProjectAction};
+      if(UI.stagedLegacyAction)plan.legacyAction={...UI.stagedLegacyAction};
       if(UI.state.mode==='RELAY') {
         if(UI.relayLocked)break;Engine.validatePlan(plan,UI.localNationId);
+        // In Relay mode, covert ops go exclusively through the private server-sealed channel!
+        if(UI.stagedCovertAction)relay.send({type:'SUBMIT_COVERT',covertOp:{...UI.stagedCovertAction}});
         relay.send({type:'SUBMIT_TURN',turn:UI.room.currentTurn,phase:'ORDERS',nationId:UI.localNationId,submission:plan});UI.relayLocked=true;syncRelayControls();break;
       }
+      if(UI.stagedCovertAction)plan.covertAction={...UI.stagedCovertAction};
       if(UI.state.mode==='HOTSEAT'){localSubmit(plan);break;}
-      Sound.confirm();UI.state=Engine.resolveTurn(UI.state,plan);UI.resTierIdx=0;UI.resTab='BRIEFING';UI.defconPreview=null;UI.redPhonePick=null;Storage.save(UI.state);render();break;
+      Sound.confirm();UI.state=Engine.resolveTurn(UI.state,plan);resetPhase1Drafts(UI.state);UI.resTierIdx=0;UI.resTab='BRIEFING';UI.defconPreview=null;UI.redPhonePick=null;Storage.save(UI.state);render();break;
     }
     case 'next-tier': Sound.click(); UI.resTierIdx = (UI.resTierIdx + 1) % 5; patchResolutionScreen(); break;
     case 'continue-res': {
       if(UI.state?.phase!=='RESOLUTION')break;
       if(UI.state.mode==='HOTSEAT') {
-        if([5,10].includes(UI.matchState.turn)){handover(UI.matchState.humanIds[0],'VOTE');break;}
-        if(UI.matchState.turn<15){UI.matchState=Engine.beginMatchTurn(UI.matchState);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
+        if(getSummitTurns(UI.matchState.maxTurns||15).includes(UI.matchState.turn)){handover(UI.matchState.humanIds[0],'VOTE');break;}
+        if(UI.matchState.turn<(UI.matchState.maxTurns||15)){UI.matchState=Engine.beginMatchTurn(UI.matchState);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
       }
       UI.state=Engine.advanceAfterResolution(UI.state);if(UI.state.phase==='DEBRIEF')UI.debriefTurn=UI.state.turn;
       if(UI.state.mode==='SOLO')Storage.save(UI.state);render();break;
@@ -1606,6 +2044,56 @@ $('app').addEventListener('input', (e) => {
 
 $('app').addEventListener('change', async (e) => {
   if (e.target.id === 'relay-cadence') UI.cadence = e.target.value;
+  else if (e.target.id === 'p1-origin') {
+    UI.draftContract.originId = e.target.value;
+    if (UI.draftContract.destId === UI.draftContract.originId) {
+      UI.draftContract.destId = PORTS_DEF.find(p => p.id !== UI.draftContract.originId)?.id || UI.draftContract.destId;
+    }
+    if (UI.stagedContract) UI.stagedContract = { ...UI.draftContract };
+    patchTableScreen();
+  }
+  else if (e.target.id === 'p1-dest') {
+    UI.draftContract.destId = e.target.value;
+    if (UI.stagedContract) UI.stagedContract = { ...UI.draftContract };
+    patchTableScreen();
+  }
+  else if (e.target.id === 'p1-treaty-partner') {
+    UI.draftTreaty.partnerId = e.target.value;
+    if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty };
+    patchTableScreen();
+  }
+  else if (e.target.id === 'p2-congress-target') {
+    UI.draftCongress.targetId = e.target.value;
+    if (UI.stagedCongressProposal) UI.stagedCongressProposal = { ...UI.draftCongress };
+    patchTableScreen();
+  }
+  else if (e.target.id === 'lobby-scenario') {
+    UI.scenarioId = e.target.value;
+    const sc = SCENARIO_MAP[UI.scenarioId];
+    if (sc?.seed) { UI.seedInput = String(sc.seed); if ($('input-seed')) $('input-seed').value = UI.seedInput; }
+    if (sc?.defaultTurns) UI.campaignTurns = sc.defaultTurns;
+    patchSelectScreen();
+  }
+  else if (e.target.id === 'p3-covert-target') {
+    UI.covertTargetId = e.target.value;
+    if (UI.stagedCovertAction && UI.stagedCovertAction.opType !== 'COUNTERINTEL') {
+      UI.stagedCovertAction = { ...UI.stagedCovertAction, targetId: UI.covertTargetId };
+    }
+    patchTableScreen();
+  }
+  else if (e.target.dataset?.p3TfStrait !== undefined || e.target.dataset?.p3TfMission !== undefined) {
+    const idx = Number(e.target.dataset.p3TfStrait ?? e.target.dataset.p3TfMission);
+    const tf = UI.state?.taskforces?.[UI.state.humanId]?.[idx];
+    if (tf) {
+      const prev = UI.stagedTaskforceAction?.tfIndex === idx ? UI.stagedTaskforceAction : { tfIndex: idx, straitId: tf.straitId, mission: tf.mission };
+      UI.stagedTaskforceAction = {
+        tfIndex: idx,
+        straitId: e.target.dataset.p3TfStrait !== undefined ? e.target.value : prev.straitId,
+        mission: e.target.dataset.p3TfMission !== undefined ? e.target.value : prev.mission
+      };
+      patchTableScreen();
+    }
+  }
   else if (e.target.id === 'file-data-json') {
     const f = e.target.files?.[0]; if (!f) return;
     try {

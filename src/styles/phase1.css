@@ -1,0 +1,489 @@
+/* Phase 1: Trade Empires, Port Projects, Treaties & Victory Tracks */
+
+.p1-mandate-box {
+  border-left: 4px solid #2FD6B5;
+  background: #121829;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.p1-mandate-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.p1-mandate-kicker {
+  font-size: 10px;
+  font-weight: 600;
+  color: #2FD6B5;
+  letter-spacing: 0.12em;
+}
+.p1-mandate-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #F2EFE6;
+}
+.p1-mandate-adv {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #D7EFE9;
+}
+.p1-mandate-draw {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #FFB4A6;
+}
+
+/* Map Layer Controls & Port Hub Pins */
+.p1-layer-bar {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  z-index: 6;
+  display: inline-flex;
+  gap: 2px;
+  background: rgba(7, 10, 18, 0.86);
+  border: 1px solid #27304A;
+  padding: 2px;
+}
+.p1-layer-btn {
+  padding: 4px 8px;
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #9AA3B8;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.p1-layer-btn[aria-pressed="true"] {
+  background: #1B243C;
+  color: #2FD6B5;
+}
+
+.p1-port-pin {
+  position: absolute;
+  transform: translate(-50%, -24px);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  background: rgba(12, 17, 31, 0.92);
+  border: 1px solid #2F3E60;
+  font: 600 8.5px 'IBM Plex Mono', monospace;
+  color: #C3CADB;
+  white-space: nowrap;
+  z-index: 4;
+  pointer-events: auto;
+}
+.p1-port-pin[data-home="true"] {
+  border-color: #2FD6B5;
+  color: #F2EFE6;
+}
+.p1-port-pin .p1-port-dot {
+  width: 6px;
+  height: 6px;
+  background: #5B8CFF;
+  transform: rotate(45deg);
+  flex: none;
+}
+.p1-port-pin[data-home="true"] .p1-port-dot {
+  background: #2FD6B5;
+}
+.p1-port-badge {
+  padding: 0 3px;
+  background: #1C2742;
+  color: #FFB627;
+  font-size: 8px;
+}
+
+/* Operations Desk Tabs below the Map */
+.p1-desk-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  border-bottom: 1px solid #1E263A;
+  background: #0A0F1B;
+  padding: 0 12px;
+  gap: 2px;
+}
+.p1-desk-tab {
+  padding: 9px 9px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: #9AA3B8;
+  border-bottom: 3px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+.p1-desk-tab:hover {
+  color: #F2EFE6;
+}
+.p1-desk-tab[aria-selected="true"] {
+  color: #F2EFE6;
+  border-bottom-color: #2FD6B5;
+  background: #111829;
+}
+.p1-tab-pill {
+  padding: 1px 5px;
+  background: #1B243C;
+  color: #2FD6B5;
+  font-size: 9px;
+  font-weight: 600;
+}
+.p1-tab-pill.warn {
+  background: #311B16;
+  color: #FF8A70;
+}
+
+.p1-pane {
+  padding: 16px 20px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.p1-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.p1-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+@media (max-width: 860px) {
+  .p1-grid-2, .p1-grid-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.p1-panel {
+  background: #0C111F;
+  border: 1px solid #1E263A;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.p1-panel-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  border-bottom: 1px solid #1E263A;
+  padding-bottom: 8px;
+}
+.p1-panel-head h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.p1-meta-note {
+  font-size: 11px;
+  color: #9AA3B8;
+}
+
+/* Contract List & Builder */
+.p1-contract-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: #121829;
+  border: 1px solid #27304A;
+  border-left: 4px solid #2FD6B5;
+}
+.p1-contract-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.p1-contract-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: #9AA3B8;
+}
+.p1-chip {
+  padding: 2px 6px;
+  font-size: 9.5px;
+  font-weight: 600;
+  border: 1px solid #35405C;
+  background: #070A12;
+  color: #C3CADB;
+}
+.p1-chip.ok { border-color: #2FD6B5; color: #2FD6B5; }
+.p1-chip.warn { border-color: #FFB627; color: #FFB627; }
+.p1-chip.danger { border-color: #FF5436; color: #FF5436; }
+.p1-chip.blue { border-color: #5B8CFF; color: #5B8CFF; }
+.p1-chip.violet { border-color: #B58CFF; color: #B58CFF; }
+
+.p1-field-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.p1-field-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #9AA3B8;
+  width: 82px;
+  flex: none;
+}
+.p1-choice-btn {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid #2C3652;
+  background: #070A12;
+  color: #C3CADB;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.p1-choice-btn:hover {
+  border-color: #5B8CFF;
+  color: #F2EFE6;
+}
+.p1-choice-btn[aria-pressed="true"] {
+  background: #F2EFE6;
+  color: #070A12;
+  border-color: #F2EFE6;
+}
+.p1-choice-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.p1-select {
+  height: 34px;
+  width: 100%;
+  min-width: 0;
+  background: #070A12;
+  color: #F2EFE6;
+  border: 1px solid #35405C;
+  padding: 0 10px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.p1-route-selects {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.p1-route-selects label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: #9AA3B8;
+}
+
+.p1-preview-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.p1-metric {
+  background: #070A12;
+  border: 1px solid #242E47;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.p1-metric span {
+  font-size: 9.5px;
+  color: #9AA3B8;
+}
+.p1-metric strong {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.p1-conc-bar {
+  padding: 9px 12px;
+  background: #121829;
+  border-left: 4px solid #2FD6B5;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #C3CADB;
+}
+.p1-conc-bar.warn {
+  border-left-color: #FFB627;
+  background: #1D180F;
+  color: #F9DE9E;
+}
+
+.p1-action-btn {
+  padding: 10px 14px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-align: center;
+  border: 1px solid #2FD6B5;
+  color: #2FD6B5;
+  background: transparent;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.p1-action-btn:hover:not(:disabled) {
+  background: #142B28;
+}
+.p1-action-btn[aria-pressed="true"] {
+  background: #2FD6B5;
+  color: #070A12;
+}
+.p1-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Port Upgrades */
+.p1-upgrade-card {
+  padding: 11px 12px;
+  background: #121829;
+  border: 1px solid #27304A;
+  border-left: 4px solid var(--u-col, #2FD6B5);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.p1-upgrade-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.p1-upgrade-top strong {
+  font-size: 13px;
+}
+.p1-upgrade-desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #D7DEEE;
+}
+.p1-upgrade-tradeoff {
+  font-size: 11px;
+  color: #FFB4A6;
+}
+
+/* Treaties */
+.p1-treaty-row {
+  padding: 10px 12px;
+  background: #121829;
+  border: 1px solid #27304A;
+  border-left: 4px solid var(--t-col, #B58CFF);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.p1-assess-box {
+  padding: 9px 11px;
+  background: #0A101E;
+  border: 1px solid #27304A;
+  border-left: 4px solid var(--a-col, #FFB627);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+/* Victory Tracks */
+.p1-track-card {
+  background: #0C111F;
+  border: 1px solid #27304A;
+  border-top: 4px solid var(--v-col, #2FD6B5);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.p1-track-bar {
+  height: 6px;
+  background: #1B2338;
+  position: relative;
+  overflow: hidden;
+}
+.p1-track-bar > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--v-col, #2FD6B5);
+  transition: width 220ms ease;
+}
+.p1-hold-banner {
+  padding: 10px 14px;
+  background: #1F180D;
+  border: 1px solid #FFB627;
+  border-left: 5px solid #FFB627;
+  font-size: 12px;
+  color: #F9DE9E;
+}
+
+/* Staged Economic Summary in Order Slip */
+.p1-staged-box {
+  border-top: 1px solid #1E263A;
+  padding-top: 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.p1-staged-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  background: #121829;
+  border-left: 3px solid #2FD6B5;
+  font-size: 10.5px;
+}
+
+/* Resolution Economic Aftermath Ledger */
+.p1-aftermath-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.p1-aftermath-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  align-items: baseline;
+  padding: 10px 12px;
+  background: #0C111F;
+  border: 1px solid #1E263A;
+  border-left: 3px solid var(--af-col, #2FD6B5);
+}
+.p1-aftermath-cat {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--af-col, #2FD6B5);
+  letter-spacing: 0.08em;
+}
+.p1-aftermath-body strong {
+  display: block;
+  font-size: 12px;
+  color: #F2EFE6;
+}
+.p1-aftermath-body span {
+  display: block;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #A8B3CA;
+  margin-top: 2px;
+}
+.p1-aftermath-delta {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--af-col, #2FD6B5);
+  white-space: nowrap;
+}

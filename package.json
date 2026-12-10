@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check": "node --check src/main.js && node --check src/game/engine.js && node --check src/game/storage.js && node --check src/game/data.js && node --check src/net/relay.js && node scripts/check-rules.mjs",
+    "check": "node --check src/main.js && node --check src/game/engine.js && node --check src/game/economy.js && node --check src/game/congress.js && node --check src/game/campaign.js && node --check src/game/storage.js && node --check src/game/data.js && node --check src/net/relay.js && node scripts/check-rules.mjs",
     "test:server": "cd server && go test -race ./...",
     "verify": "npm test && npm run build && npm run test:server",
     "check:server": "cd server && go vet ./..."

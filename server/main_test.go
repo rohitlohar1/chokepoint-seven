@@ -419,3 +419,140 @@ func TestDesyncRecoveryReplaysCanonicalHistory(t *testing.T) {
 		t.Fatal("canonical replay could not recover a desync")
 	}
 }
+
+func TestPhase1SubmissionValidation(t *testing.T) {
+	valid := json.RawMessage(`{"crisisChoice":"B","orders":["pact","escort"],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"contract":{"originId":"SIN","destId":"ROT","cargoId":"containers","duration":3,"coverage":"INSURED"},"portProject":"terminal","treatyProposal":{"partnerId":"EUF","type":"PASSAGE","compensation":3},"treatyResponses":{"OF1":"ACCEPT"}}`)
+	if err := validateSubmission(valid, "PRC", "ORDERS"); err != nil {
+		t.Fatalf("expected valid Phase 1 submission, got: %v", err)
+	}
+	invalidCases := []struct {
+		name string
+		raw  string
+	}{
+		{"same port contract", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"contract":{"originId":"SIN","destId":"SIN","cargoId":"energy","duration":3,"coverage":"INSURED"}}`},
+		{"bad cargo", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"contract":{"originId":"SIN","destId":"ROT","cargoId":"gold","duration":3,"coverage":"INSURED"}}`},
+		{"bad port project", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"portProject":"spaceport"}`},
+		{"self treaty", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"treatyProposal":{"partnerId":"PRC","type":"PASSAGE","compensation":3}}`},
+		{"bad treaty comp", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"treatyProposal":{"partnerId":"EUF","type":"NON_AGGRESSION","compensation":5}}`},
+		{"bad treaty response", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"treatyResponses":{"BAD":"ACCEPT"}}`},
+	}
+	for _, tc := range invalidCases {
+		if err := validateSubmission(json.RawMessage(tc.raw), "PRC", "ORDERS"); err == nil {
+			t.Fatalf("expected error for %s", tc.name)
+		}
+	}
+}
+
+func TestPhase2SubmissionValidation(t *testing.T) {
+	valid := json.RawMessage(`{"crisisChoice":"B","orders":["escort"],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"treatyProposal":{"partnerId":"EUF","type":"VOTE_COMMITMENT","compensation":2,"stance":"AYE"},"doctrinePick":{"doctrineId":"OPEN_SEAS","branchId":"OPEN_FREE_PORTS"},"congressProposal":{"type":"DEMILITARIZED_LANE","targetId":"suez"},"congressVote":"AYE","authorityAction":{"authId":"AUTH_SINGAPORE","kind":"PATRONAGE"},"megaprojectAction":{"kind":"CONTRIBUTE","amount":6},"specialistAction":{"kind":"RECRUIT","specialistId":"NEGOTIATOR"}}`)
+	if err := validateSubmission(valid, "PRC", "ORDERS"); err != nil {
+		t.Fatalf("expected valid Phase 2 submission, got: %v", err)
+	}
+	invalidCases := []struct {
+		name string
+		raw  string
+	}{
+		{"mismatched branch", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"doctrinePick":{"doctrineId":"OPEN_SEAS","branchId":"SOV_AUTARKY"}}`},
+		{"bad embargo self", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"congressProposal":{"type":"EMBARGO","targetId":"PRC"}}`},
+		{"bad repeal id", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"congressProposal":{"type":"REPEAL","targetId":"BAD"}}`},
+		{"bad congress vote", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"congressVote":"YES"}`},
+		{"bad authority", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"authorityAction":{"authId":"AUTH_MARS","kind":"PATRONAGE"}}`},
+		{"bad megaproject amount", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"megaprojectAction":{"kind":"CONTRIBUTE","amount":99}}`},
+		{"bad specialist", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"specialistAction":{"kind":"RECRUIT","specialistId":"PIRATE"}}`},
+	}
+	for _, tc := range invalidCases {
+		if err := validateSubmission(json.RawMessage(tc.raw), "PRC", "ORDERS"); err == nil {
+			t.Fatalf("expected error for %s", tc.name)
+		}
+	}
+}
+
+func TestLongCampaign30And45Turns(t *testing.T) {
+	// 30-turn campaign: 30 ORDERS turns + 4 VOTE summits (T6, T12, T18, T24) = 34 history entries
+	r30 := &Room{Status: "ACTIVE", Turn: 1, MaxTurns: 30, Phase: "ORDERS", Cadence: "2M", Deadline: time.Now().Add(-3 * time.Hour), Pending: map[string]json.RawMessage{}, Hashes: map[string]string{}}
+	if !catchUp(r30, time.Now()) || r30.Status != "COMPLETE" || r30.Turn != 30 || len(r30.History) != 34 {
+		t.Fatalf("30-turn campaign wrong: status=%s turn=%d history=%d", r30.Status, r30.Turn, len(r30.History))
+	}
+	// 45-turn campaign: 45 ORDERS turns + 4 VOTE summits (T9, T18, T27, T36) = 49 history entries
+	r45 := &Room{Status: "ACTIVE", Turn: 1, MaxTurns: 45, Phase: "ORDERS", Cadence: "2M", Deadline: time.Now().Add(-4 * time.Hour), Pending: map[string]json.RawMessage{}, Hashes: map[string]string{}}
+	if !catchUp(r45, time.Now()) || r45.Status != "COMPLETE" || r45.Turn != 45 || len(r45.History) != 49 {
+		t.Fatalf("45-turn campaign wrong: status=%s turn=%d history=%d", r45.Status, r45.Turn, len(r45.History))
+	}
+}
+
+func TestServerSealedCovertOperations(t *testing.T) {
+	store := newMemoryStore()
+	s := testServer(store)
+	a := joinPlayer(t, s, "PRC", "user-a")
+	b := joinPlayer(t, s, "EAR", "user-b")
+	start := a
+	start.Type = "START_GAME"
+	call(t, s, start, "user-a")
+
+	// Player A stages a server-sealed SURVEILLANCE op against EAR
+	stageA := a
+	stageA.Type = "SUBMIT_COVERT"
+	stageA.CovertOp = &CovertOrder{OpType: "SURVEILLANCE", TargetID: "EAR"}
+	respA := call(t, s, stageA, "user-a")
+	rawA, _ := json.Marshal(respA)
+	if !strings.Contains(string(rawA), "SURVEILLANCE") || strings.Contains(string(rawA), "covertSecret") {
+		t.Fatalf("owner covertView missing op or leaked covertSecret: %s", string(rawA))
+	}
+
+	// Player B syncs: MUST NOT see PRC's unexposed covert op or covertSecret!
+	respB := call(t, s, b, "user-b")
+	rawB, _ := json.Marshal(respB)
+	if strings.Contains(string(rawB), "SURVEILLANCE") || strings.Contains(string(rawB), "SCV1") || strings.Contains(string(rawB), "covertSecret") {
+		t.Fatalf("rival response leaked unexposed covert op or secret: %s", string(rawB))
+	}
+
+	// Player B stages COUNTERINTEL; both submit Turn 1 -> server resolves and exposes PRC's cell!
+	stageB := b
+	stageB.Type = "SUBMIT_COVERT"
+	stageB.CovertOp = &CovertOrder{OpType: "COUNTERINTEL"}
+	call(t, s, stageB, "user-b")
+
+	subA := a
+	subA.Type = "SUBMIT_TURN"
+	subA.NationID = "PRC"
+	subA.Turn = 1
+	subA.Phase = "ORDERS"
+	subA.Submission = plan("PRC")
+	call(t, s, subA, "user-a")
+
+	subB := b
+	subB.Type = "SUBMIT_TURN"
+	subB.NationID = "EAR"
+	subB.Turn = 1
+	subB.Phase = "ORDERS"
+	subB.Submission = plan("EAR")
+	respBAfter := call(t, s, subB, "user-b")
+	rawBAfter, _ := json.Marshal(respBAfter)
+	if !strings.Contains(string(rawBAfter), "EXPOSED") || !strings.Contains(string(rawBAfter), "SCV1") {
+		t.Fatalf("expected counterintelligence to expose PRC cell in EAR view: %s", string(rawBAfter))
+	}
+}
+
+func TestPhase3SubmissionValidation(t *testing.T) {
+	valid := json.RawMessage(`{"crisisChoice":"B","orders":["escort"],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"contract":{"originId":"SIN","destId":"ROT","cargoId":"minerals","duration":3,"coverage":"INSURED"},"researchAction":{"techId":"AUTO_CONVOYS"},"supplyAction":{"kind":"STOCKPILE","commodity":"energy"},"taskforceAction":{"tfIndex":0,"straitId":"malacca","mission":"ESCORT"},"worldShockAction":{"shockId":"WS1"},"geoProjectAction":{"projectId":"GEO_CANAL_EXPANSION","amount":7},"legacyAction":{"legacyId":"LG1","choice":"SALVAGE"},"covertAction":{"opType":"SURVEILLANCE","targetId":"EAR"}}`)
+	if err := validateSubmission(valid, "PRC", "ORDERS"); err != nil {
+		t.Fatalf("expected valid Phase 3 submission, got: %v", err)
+	}
+	invalidCases := []struct {
+		name string
+		raw  string
+	}{
+		{"bad tech", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"researchAction":{"techId":"WARP_DRIVE"}}`},
+		{"bad supply commodity", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"supplyAction":{"kind":"STOCKPILE","commodity":"gold"}}`},
+		{"bad taskforce index", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"taskforceAction":{"tfIndex":3,"straitId":"malacca","mission":"ESCORT"}}`},
+		{"bad shock id", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"worldShockAction":{"shockId":"BAD"}}`},
+		{"bad geo amount", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"geoProjectAction":{"projectId":"GEO_CANAL_EXPANSION","amount":5}}`},
+		{"bad legacy choice", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"legacyAction":{"legacyId":"LG1","choice":"STEAL"}}`},
+		{"self covert sabotage", `{"crisisChoice":"B","orders":[],"straitId":"malacca","rivalId":"EAR","ult":false,"stake":5,"intent":"HONOUR","redPhone":null,"covertAction":{"opType":"SABOTAGE","targetId":"PRC"}}`},
+	}
+	for _, tc := range invalidCases {
+		if err := validateSubmission(json.RawMessage(tc.raw), "PRC", "ORDERS"); err == nil {
+			t.Fatalf("expected error for %s", tc.name)
+		}
+	}
+}

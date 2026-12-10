@@ -28,6 +28,9 @@ type Envelope struct {
 	Seed              uint32            `json:"seed"`
 	Cadence           string            `json:"cadence"`
 	Difficulty        string            `json:"difficulty"`
+	MaxTurns          int               `json:"maxTurns,omitempty"`
+	ScenarioID        string            `json:"scenarioId,omitempty"`
+	CovertOp          *CovertOrder      `json:"covertOp,omitempty"`
 	Cabinet           map[string]string `json:"cabinet"`
 	RulesHash         string            `json:"rulesHash"`
 	Rules             json.RawMessage   `json:"rules"`
@@ -41,17 +44,95 @@ type Envelope struct {
 	MessageID         string            `json:"messageId"`
 	ChatSince         int64             `json:"chatSince"`
 }
+type ContractOrder struct {
+	OriginID string `json:"originId"`
+	DestID   string `json:"destId"`
+	CargoID  string `json:"cargoId"`
+	Duration int    `json:"duration"`
+	Coverage string `json:"coverage"`
+}
+type TreatyOrder struct {
+	PartnerID    string  `json:"partnerId"`
+	Type         string  `json:"type"`
+	Compensation int     `json:"compensation"`
+	Stance       *string `json:"stance,omitempty"`
+}
+type DoctrineOrder struct {
+	DoctrineID string  `json:"doctrineId"`
+	BranchID   *string `json:"branchId,omitempty"`
+}
+type CongressOrder struct {
+	Type     string  `json:"type"`
+	TargetID *string `json:"targetId,omitempty"`
+}
+type AuthorityOrder struct {
+	AuthID string `json:"authId"`
+	Kind   string `json:"kind"`
+}
+type MegaprojectOrder struct {
+	Kind      string  `json:"kind"`
+	ProjectID *string `json:"projectId,omitempty"`
+	Amount    int     `json:"amount,omitempty"`
+}
+type SpecialistOrder struct {
+	Kind         string  `json:"kind"`
+	SpecialistID *string `json:"specialistId,omitempty"`
+}
+type ResearchOrder struct {
+	TechID string `json:"techId"`
+}
+type SupplyOrder struct {
+	Kind      string `json:"kind"`
+	Commodity string `json:"commodity"`
+}
+type TaskforceOrder struct {
+	TFIndex  int    `json:"tfIndex"`
+	StraitID string `json:"straitId"`
+	Mission  string `json:"mission"`
+}
+type WorldShockOrder struct {
+	ShockID string `json:"shockId"`
+}
+type GeoProjectOrder struct {
+	ProjectID string `json:"projectId"`
+	Amount    int    `json:"amount"`
+}
+type LegacyOrder struct {
+	LegacyID string `json:"legacyId"`
+	Choice   string `json:"choice"`
+}
+type CovertOrder struct {
+	OpType   string `json:"opType"`
+	TargetID string `json:"targetId,omitempty"`
+}
 type Submission struct {
-	Purge        bool     `json:"purge,omitempty"`
-	CrisisChoice string   `json:"crisisChoice"`
-	Orders       []string `json:"orders"`
-	StraitID     string   `json:"straitId"`
-	RivalID      string   `json:"rivalId"`
-	Ult          bool     `json:"ult"`
-	Stake        int      `json:"stake"`
-	Intent       string   `json:"intent"`
-	RedPhone     *string  `json:"redPhone"`
-	Vote         string   `json:"vote,omitempty"`
+	Purge             bool              `json:"purge,omitempty"`
+	CrisisChoice      string            `json:"crisisChoice"`
+	Orders            []string          `json:"orders"`
+	StraitID          string            `json:"straitId"`
+	RivalID           string            `json:"rivalId"`
+	Ult               bool              `json:"ult"`
+	Stake             int               `json:"stake"`
+	Intent            string            `json:"intent"`
+	RedPhone          *string           `json:"redPhone"`
+	Vote              string            `json:"vote,omitempty"`
+	Contract          *ContractOrder    `json:"contract,omitempty"`
+	PortProject       *string           `json:"portProject,omitempty"`
+	TreatyProposal    *TreatyOrder      `json:"treatyProposal,omitempty"`
+	TreatyResponses   map[string]string `json:"treatyResponses,omitempty"`
+	DoctrinePick      *DoctrineOrder    `json:"doctrinePick,omitempty"`
+	CongressProposal  *CongressOrder    `json:"congressProposal,omitempty"`
+	CongressVote      *string           `json:"congressVote,omitempty"`
+	AuthorityAction   *AuthorityOrder   `json:"authorityAction,omitempty"`
+	MegaprojectAction *MegaprojectOrder `json:"megaprojectAction,omitempty"`
+	SpecialistAction  *SpecialistOrder  `json:"specialistAction,omitempty"`
+	ResearchAction    *ResearchOrder    `json:"researchAction,omitempty"`
+	SupplyAction      *SupplyOrder      `json:"supplyAction,omitempty"`
+	TaskforceAction   *TaskforceOrder   `json:"taskforceAction,omitempty"`
+	WorldShockAction  *WorldShockOrder  `json:"worldShockAction,omitempty"`
+	GeoProjectAction  *GeoProjectOrder  `json:"geoProjectAction,omitempty"`
+	LegacyAction      *LegacyOrder      `json:"legacyAction,omitempty"`
+	CovertAction      *CovertOrder      `json:"covertAction,omitempty"`
 }
 type Seat struct {
 	ID            string            `json:"playerId"`
@@ -76,24 +157,29 @@ type Entry struct {
 	Submissions map[string]json.RawMessage `json:"submissions"`
 }
 type Room struct {
-	ID         string                     `json:"roomId"`
-	Seed       uint32                     `json:"seed"`
-	Difficulty string                     `json:"difficulty"`
-	Cadence    string                     `json:"cadence"`
-	RulesHash  string                     `json:"rulesHash"`
-	Rules      json.RawMessage            `json:"rules"`
-	Status     string                     `json:"status"`
-	Turn       int                        `json:"currentTurn"`
-	Phase      string                     `json:"phase"`
-	HostID     string                     `json:"hostId"`
-	Players    []*Seat                    `json:"players"`
-	Pending    map[string]json.RawMessage `json:"pending"`
-	History    []Entry                    `json:"history"`
-	Deadline   time.Time                  `json:"deadline"`
-	Hashes     map[string]string          `json:"hashes"`
-	Desync     bool                       `json:"desync"`
-	Messages   []RoomMessage              `json:"messages,omitempty"`
-	MessageSeq int64                      `json:"messageSeq,omitempty"`
+	ID            string                     `json:"roomId"`
+	Seed          uint32                     `json:"seed"`
+	Difficulty    string                     `json:"difficulty"`
+	Cadence       string                     `json:"cadence"`
+	MaxTurns      int                        `json:"maxTurns,omitempty"`
+	ScenarioID    string                     `json:"scenarioId,omitempty"`
+	RulesHash     string                     `json:"rulesHash"`
+	Rules         json.RawMessage            `json:"rules"`
+	Status        string                     `json:"status"`
+	Turn          int                        `json:"currentTurn"`
+	Phase         string                     `json:"phase"`
+	HostID        string                     `json:"hostId"`
+	Players       []*Seat                    `json:"players"`
+	Pending       map[string]json.RawMessage `json:"pending"`
+	History       []Entry                    `json:"history"`
+	Deadline      time.Time                  `json:"deadline"`
+	Hashes        map[string]string          `json:"hashes"`
+	Desync        bool                       `json:"desync"`
+	Messages      []RoomMessage              `json:"messages,omitempty"`
+	MessageSeq    int64                      `json:"messageSeq,omitempty"`
+	CovertSecret  string                     `json:"covertSecret,omitempty"`
+	CovertOps     []ServerCovertOp           `json:"covertOps,omitempty"`
+	NextCovertSeq int                        `json:"nextCovertSeq,omitempty"`
 }
 type storedRoom struct {
 	Revision int64 `json:"revision"`
@@ -150,16 +236,24 @@ func roomState(r *Room, now time.Time) map[string]any {
 	if !r.Deadline.IsZero() {
 		deadline = r.Deadline.UnixMilli()
 	}
-	return map[string]any{"type": "ROOM_STATE", "roomId": r.ID, "seed": r.Seed, "difficulty": r.Difficulty, "cadence": r.Cadence, "currentTurn": r.Turn, "phase": r.Phase, "status": r.Status, "hostId": r.HostID, "players": players, "turnDeadlineMs": deadline}
+	sc := r.ScenarioID
+	if sc == "" {
+		sc = "STANDARD"
+	}
+	return map[string]any{"type": "ROOM_STATE", "roomId": r.ID, "seed": r.Seed, "difficulty": r.Difficulty, "cadence": r.Cadence, "maxTurns": effectiveMaxTurns(r), "scenarioId": sc, "currentTurn": r.Turn, "phase": r.Phase, "status": r.Status, "hostId": r.HostID, "players": players, "turnDeadlineMs": deadline}
 }
 func advanceAt(r *Room, at time.Time) {
+	if r.Phase == "ORDERS" {
+		resolveServerCovertOps(r)
+	}
 	r.History = append(r.History, Entry{r.Turn, r.Phase, r.Pending})
 	r.Pending = map[string]json.RawMessage{}
 	r.Hashes = map[string]string{}
 	r.Desync = false
-	if r.Phase == "ORDERS" && (r.Turn == 5 || r.Turn == 10) {
+	maxT := effectiveMaxTurns(r)
+	if r.Phase == "ORDERS" && isSummitTurn(r.Turn, maxT) {
 		r.Phase = "VOTE"
-	} else if r.Turn == 15 {
+	} else if r.Turn == maxT {
 		r.Status = "COMPLETE"
 	} else {
 		r.Turn++
@@ -220,8 +314,22 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 	if !validCabinet(m.Cabinet, rules) || !hashPattern.MatchString(m.RulesHash) || len(m.Rules) == 0 || len(m.Rules) > 128*1024 || !json.Valid(m.Rules) || !validCadence(m.Cadence) || (m.Difficulty != "Standard" && m.Difficulty != "Hardcore" && m.Difficulty != "Chaos") || m.Seed == 0 {
 		return nil, nil, reject(400, "Invalid match settings")
 	}
+	maxTurns := m.MaxTurns
+	if maxTurns == 0 {
+		maxTurns = 15
+	}
+	if maxTurns != 15 && maxTurns != 30 && maxTurns != 45 {
+		return nil, nil, reject(400, "Invalid campaign length")
+	}
+	scenarioID := m.ScenarioID
+	if scenarioID == "" {
+		scenarioID = "STANDARD"
+	}
+	if !scenarios[scenarioID] {
+		return nil, nil, reject(400, "Invalid scenario preset")
+	}
 	if r == nil {
-		r = &Room{ID: m.RoomID, Seed: m.Seed, Difficulty: m.Difficulty, Cadence: m.Cadence, RulesHash: m.RulesHash, Rules: m.Rules, Status: "WAITING", Turn: 1, Phase: "ORDERS", Pending: map[string]json.RawMessage{}, History: []Entry{}, Hashes: map[string]string{}}
+		r = &Room{ID: m.RoomID, Seed: m.Seed, Difficulty: m.Difficulty, Cadence: m.Cadence, MaxTurns: maxTurns, ScenarioID: scenarioID, RulesHash: m.RulesHash, Rules: m.Rules, Status: "WAITING", Turn: 1, Phase: "ORDERS", Pending: map[string]json.RawMessage{}, History: []Entry{}, Hashes: map[string]string{}, CovertSecret: newToken() + newToken()}
 	}
 	if r.Status != "WAITING" {
 		return nil, nil, reject(400, "Match already started; reconnect with your saved seat")
@@ -292,6 +400,15 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 		if d := cadenceDuration(r.Cadence); d > 0 {
 			r.Deadline = now.Add(d)
 		}
+	case "SUBMIT_COVERT":
+		if r.Status != "ACTIVE" || r.Phase != "ORDERS" {
+			return false, false, reject(400, "Covert operations can only be staged during active orders")
+		}
+		if err = stageServerCovertOp(r, p.NationID, m.CovertOp); err != nil {
+			return false, false, err
+		}
+		// Do not notify other players when a secret covert op is staged!
+		return true, false, nil
 	case "SUBMIT_TURN":
 		if r.Status != "ACTIVE" || m.Turn != r.Turn || m.Phase != r.Phase {
 			return false, false, reject(400, "Submission does not match the active turn and phase")
@@ -341,7 +458,7 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 	if m.Type != "JOIN_ROOM" && len(m.Rules) > 0 {
 		return nil, reject(400, "Rules belong only in the join request")
 	}
-	if m.Since < 0 || m.Since > 17 || m.ChatSince < 0 {
+	if m.Since < 0 || m.Since > 50 || m.ChatSince < 0 {
 		return nil, reject(400, "Invalid history cursor")
 	}
 	for attempt := 0; attempt < 8; attempt++ {
@@ -429,7 +546,7 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 				chat = append(chat, message)
 			}
 		}
-		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync, "chat": chat, "chatCursor": r.MessageSeq}
+		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync, "chat": chat, "chatCursor": r.MessageSeq, "covertView": covertViewFor(r, p.NationID)}
 		if m.Type == "JOIN_ROOM" {
 			response["type"] = "WELCOME"
 			response["token"] = p.Token
