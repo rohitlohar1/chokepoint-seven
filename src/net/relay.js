@@ -11,7 +11,7 @@ function supabaseClient(url,key) {
 // so a missed notification, reconnect, or retried HTTP request cannot lose a turn.
 export class RelayClient {
   constructor({onMessage,onStatus,onError,supabase,supabaseURL,supabaseKey,captchaSiteKey,
-    fetcher=globalThis.fetch,timers=globalThis,sessionId=()=>crypto.randomUUID()}) {
+    fetcher=(...args)=>globalThis.fetch(...args),timers=globalThis,sessionId=()=>crypto.randomUUID()}) {
     Object.assign(this,{onMessage,onStatus,onError,fetcher,timers,sessionId,captchaSiteKey});
     this.supabase=supabase||supabaseClient(supabaseURL,supabaseKey);
     this.generation=0;this.stopped=true;this.queue=Promise.resolve();

@@ -12,6 +12,15 @@ function fixture() {
  return {c,supabase,fetcher,timers,onMessage,onStatus,onError,listeners,subscribed:()=>callbacks('SUBSCRIBED'),add:entry=>{history.push(entry);revision++;},last:()=>JSON.parse(fetcher.mock.calls.at(-1)[1].body)};
 }
 async function connect(f){f.c.connect('https://relay.example',{roomId:'TEST',preferredNationId:'PRC'});await f.c.queue;}
+it('calls the browser fetch implementation with its required global context',async()=>{
+ const f=fixture();
+ vi.stubGlobal('fetch',function(...args){expect(this).toBe(globalThis);return f.fetcher(...args);});
+ const c=new RelayClient({supabase:f.supabase,timers:f.timers,onMessage:f.onMessage,onStatus:f.onStatus,onError:f.onError});
+ try {
+  c.connect('https://relay.example',{roomId:'TEST',preferredNationId:'PRC'});await c.queue;
+  expect(c.ready).toBe(true);expect(f.fetcher).toHaveBeenCalledOnce();
+ } finally {c.disconnect();vi.unstubAllGlobals();}
+});
 it('joins with verified auth, saves credentials and subscribes to safe revision notifications',async()=>{
  const f=fixture();await connect(f);expect(f.last()).toMatchObject({type:'JOIN_ROOM',roomId:'TEST',sessionId:'browser-session-001'});
  expect(f.fetcher.mock.calls[0][1].headers.Authorization).toBe('Bearer auth-token');expect(f.c.join.token).toBe('seat-token');expect(f.onStatus).toHaveBeenLastCalledWith('CONNECTED');
