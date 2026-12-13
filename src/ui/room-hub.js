@@ -1,3 +1,4 @@
+import { colors, crest } from './identity.js';
 import { BLOC_MAP } from '../game/data.js';
 import { escapeHTML } from './relay-room.js';
 
@@ -69,7 +70,7 @@ export class RoomHub {
     if (this.room && room.roomId !== this.room.roomId) this.reset();
     this.mount(); this.room = room; this.playerId = playerId; this.state = state;
     this.root.querySelector('#hub-room-code').textContent = room.roomId;
-    const players = room.players.map(p => `<li><span class="social-member-flag" aria-hidden="true" style="--country-flag:${BLOC_MAP[p.nationId]?.flag || '#27304a'}"></span><div><strong>${escapeHTML(playerName(p))}${p.playerId === playerId ? ' <small>YOU</small>' : ''}${p.playerId === room.hostId ? ' <small>HOST</small>' : ''}</strong><span>${escapeHTML(BLOC_MAP[p.nationId]?.name || p.nationId)}</span></div><span class="social-member-state mono" data-online="${!!p.connected}">${!p.connected ? 'OFFLINE' : room.status === 'WAITING' ? 'CONNECTED' : room.status === 'COMPLETE' ? 'FINISHED' : p.submitted ? 'LOCKED' : 'PLANNING'}</span></li>`).join('');
+    const players = room.players.map(p => `<li style="${colors(p.nationId)}">${crest(p.nationId)}<div><strong>${escapeHTML(playerName(p))}${p.playerId === playerId ? ' <small>YOU</small>' : ''}${p.playerId === room.hostId ? ' <small>HOST</small>' : ''}</strong><span>${escapeHTML(BLOC_MAP[p.nationId]?.name || p.nationId)}</span></div><span class="social-member-state mono" data-online="${!!p.connected}">${!p.connected ? 'OFFLINE' : room.status === 'WAITING' ? 'CONNECTED' : room.status === 'COMPLETE' ? 'FINISHED' : p.submitted ? 'LOCKED' : 'PLANNING'}</span></li>`).join('');
     if (players !== this.lastPlayers) { this.root.querySelector('#hub-players').innerHTML = `<ul class="social-members">${players}</ul>`; this.lastPlayers = players; }
     const me = room.players.find(p => p.playerId === playerId), nameInput = this.root.querySelector('#hub-name-input');
     if (!this.nameDirty && document.activeElement !== nameInput) nameInput.value = playerName(me);

@@ -1,0 +1,19 @@
+#app game-dropdown {
+  display:inline-flex;align-items:center;justify-content:space-between;gap:12px;
+  min-width:0;max-width:100%;min-height:40px;padding:9px 12px;vertical-align:middle;
+  color:#f7efdb;background:#131718;border:1px solid #e8dbc64a;cursor:pointer;
+  font:600 13px/1.4 Archivo,Arial,sans-serif;text-transform:none;letter-spacing:normal;
+}
+game-dropdown>span {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+game-dropdown::after {content:'';flex:none;width:7px;height:7px;border:solid #ffb58a;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg)}
+#app game-dropdown:is(:focus-visible,:hover,[aria-expanded=true]) {outline:1px solid #ff8659;border-color:#ff8659}
+game-dropdown[aria-expanded=true]::after {transform:translateY(2px) rotate(225deg)}
+#app .game-options {
+  position:fixed;inset:auto;margin:0;padding:5px;overflow:auto;overscroll-behavior:contain;
+  background:#171b1c;color:#f7efdb;border:1px solid #af7656;box-shadow:0 12px 38px #000a;
+  font:600 14px/1.4 Archivo,Arial,sans-serif;text-align:left;box-sizing:border-box;
+}
+#app .game-options [role=option] {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px;cursor:pointer}
+.game-options [aria-selected=true] {color:#ffb58a}
+.game-options [aria-selected=true]::after {content:'✓'}
+.game-options [role=option]:hover,.game-options:not(:hover) .active {background:#513021;box-shadow:inset 3px 0 #ff6838}

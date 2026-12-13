@@ -35,7 +35,7 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
       const pct = Math.min(100, Math.round((prog / tech.cost) * 100));
       const picked = staged.researchAction?.techId === tech.id;
       return `
-        <div class="p1-contract-row" style="border-left-color:${branch.color};opacity:${reqMet || unlocked ? 1 : 0.55};padding:6px 8px;gap:4px">
+        <div class="p1-contract-row" data-locked="${!reqMet&&!unlocked}">
           <div class="p1-contract-top" style="font-size:11px">
             <span>T${tech.tier} · ${esc(tech.name)}</span>
             <span class="mono p1-chip ${unlocked ? 'ok' : picked ? 'warn' : ''}">${unlocked ? 'UNLOCKED' : `${prog}/${tech.cost} TR`}</span>
@@ -52,7 +52,7 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
     }).join('');
     return `
       <div style="display:flex;flex-direction:column;gap:6px">
-        <div class="mono" style="font-size:10px;font-weight:700;color:${branch.color};letter-spacing:0.08em">${esc(branch.name.toUpperCase())}</div>
+        <div class="mono" style="font-size:10px;font-weight:700;color:var(--brass);letter-spacing:0.08em">${esc(branch.name.toUpperCase())}</div>
         ${cards}
       </div>`;
   }).join('');
@@ -101,12 +101,12 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
         </div>
         ${tf.repairTurns === 0 ? `
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:4px">
-            <select data-p3-tf-strait="${idx}" class="p1-select" aria-label="Taskforce lane">
+            <game-dropdown data-p3-tf-strait="${idx}" class="p1-select" aria-label="Taskforce lane">
               ${STRAITS_DEF.map(st => `<option value="${st.id}" ${curStrait === st.id ? 'selected' : ''}>${esc(st.title)}</option>`).join('')}
-            </select>
-            <select data-p3-tf-mission="${idx}" class="p1-select" aria-label="Taskforce mission">
+            </game-dropdown>
+            <game-dropdown data-p3-tf-mission="${idx}" class="p1-select" aria-label="Taskforce mission">
               ${TASKFORCE_MISSIONS_DEF.map(m => `<option value="${m.id}" ${curMission === m.id ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}
-            </select>
+            </game-dropdown>
           </div>` : `<div class="p1-meta-note">Drydocked at home port (${tf.repairTurns} turn(s) remaining).</div>`}
       </div>`;
   }).join('');
@@ -199,15 +199,15 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
   let bodyHtml = '';
   if (activeSub === 'TECH_SUPPLY') {
     bodyHtml = `
-      <div class="p1-grid-2" style="flex:1;min-height:0">
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+      <div class="p1-grid-2">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Focused Research Branches</h3>
             <span class="p1-meta-note mono">4 TR / turn · competes with defense</span>
           </div>
           <div class="p1-grid-2" style="gap:8px">${researchHtml}</div>
         </div>
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Strategic Supply Chains</h3>
             <span class="p1-meta-note mono">${hasSubst ? 'Substitution Active (−50% shock)' : 'Shortage below 25'}</span>
@@ -217,15 +217,15 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
       </div>`;
   } else if (activeSub === 'FLEETS_SHOCKS') {
     bodyHtml = `
-      <div class="p1-grid-2" style="flex:1;min-height:0">
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+      <div class="p1-grid-2">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Persistent Naval Taskforces</h3>
             <span class="p1-meta-note mono">Fuel, range &amp; readiness persist</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">${tfHtml}</div>
         </div>
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Conditional World Shocks</h3>
             <span class="p1-meta-note mono">${shocks.length} active/telegraphed · cap 2</span>
@@ -235,15 +235,15 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
       </div>`;
   } else if (activeSub === 'GEO_LEGACIES') {
     bodyHtml = `
-      <div class="p1-grid-2" style="flex:1;min-height:0">
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+      <div class="p1-grid-2">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Projects That Change Geography</h3>
             <span class="p1-meta-note mono">Permanent global corridor shifts</span>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">${geoHtml}</div>
         </div>
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Maritime Legacies</h3>
             <span class="p1-meta-note mono">${unclaimedLegacies.length} site(s) on map</span>
@@ -253,8 +253,8 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
       </div>`;
   } else {
     bodyHtml = `
-      <div class="p1-grid-2" style="flex:1;min-height:0">
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+      <div class="p1-grid-2">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Stage Covert Operation</h3>
             <span class="mono p1-chip ${state.mode === 'RELAY' ? 'ok' : 'violet'}">${covertBadge}</span>
@@ -264,9 +264,9 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
             : 'Solo/Hotseat applies fog-of-war filtering per active chair; Relay multiplayer seals covert ops server-side.'}</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <label class="mono" style="font-size:10px;color:#9AA3B8">Target:</label>
-            <select id="p3-covert-target" class="p1-select" style="width:auto;min-width:190px">
+            <game-dropdown id="p3-covert-target" aria-label="Covert target" class="p1-select" style="width:auto;min-width:190px">
               ${rivals.map(r => `<option value="${r.id}" ${r.id === covertTarget ? 'selected' : ''}>${esc(r.name)} (${r.code})</option>`).join('')}
-            </select>
+            </game-dropdown>
           </div>
           <div style="display:flex;flex-direction:column;gap:8px">
             ${COVERT_OPS_DEF.map(op => {
@@ -284,7 +284,7 @@ export function renderCampaignPane(state, staged, relayCovertOps = null, subTab 
             }).join('')}
           </div>
         </div>
-        <div class="p1-panel" style="min-height:0;overflow-y:auto">
+        <div class="p1-panel">
           <div class="p1-panel-head">
             <h3>Active Cells &amp; Intelligence Dossiers</h3>
             <span class="p1-meta-note mono">${covertList.length} visible to your chair</span>

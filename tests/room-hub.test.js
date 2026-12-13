@@ -27,3 +27,10 @@ it('escapes friend names in lobby and turn summaries and provides readable depar
  expect(activityNotice({kind:'leave',name:'Rohit',sequence:3})).toContain('Rohit');
  expect(activityNotice({kind:'disconnect',name:'Aditi',sequence:1})).toContain('Aditi');
 });
+
+it('shows the host campaign settings in the waiting room',()=>{
+ const view=relayRoomView({...room,maxTurns:45,scenarioId:'HORMUZ_SHOCK'},{playerId:'bob',status:'CONNECTED'});
+ expect(view).toContain('45 TURNS');
+ expect(view).toContain('Hormuz Energy Shock');
+ expect(view).not.toContain('15 TURNS');
+});

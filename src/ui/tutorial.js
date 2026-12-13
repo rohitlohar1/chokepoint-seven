@@ -343,17 +343,17 @@ export function renderTutorialModal(container, tutState) {
       <div id="tut-popover" class="tut-popover" data-arrow="${arrowSide}" style="left:${px}px;top:${py}px;width:${popW}px">
         <div class="tut-pop-head">
           <div style="display:flex;align-items:center;gap:8px;min-width:0">
-            <span aria-hidden="true" style="width:10px;height:10px;flex:none;background:${TEAL};transform:rotate(45deg)"></span>
+            <span aria-hidden="true" style="width:10px;height:10px;flex:none;background:#ff925c;transform:rotate(45deg)"></span>
             <span class="mono" style="font-size:9.5px;font-weight:700;letter-spacing:0.12em;color:${AMBER};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${step.kicker}</span>
           </div>
-          <button data-act="close-tutorial" class="mono" style="padding:2px 7px;border:1px solid #35405C;font-size:10px;color:#C3CADB;flex:none">ESC ×</button>
+          <button data-act="close-tutorial" class="mono" style="padding:2px 7px;border:1px solid #605449;font-size:10px;color:#e0d8c9;flex:none">ESC ×</button>
         </div>
 
         <div class="tut-pop-body">
           <h3 style="margin:0;font-size:18px;font-weight:900;line-height:1.12;color:#F2EFE6">${step.title}</h3>
-          <p style="margin:0;font-size:12.5px;line-height:1.48;color:#D6DCEB">${step.body}</p>
-          <div style="padding:7px 10px;background:#0B1224;border-left:3px solid ${TEAL};font-size:11px;line-height:1.4;color:#A9B5CE">
-            <span class="mono" style="color:${TEAL};font-weight:700;font-size:9.5px;letter-spacing:0.08em">TIP · </span>${step.tip}
+          <p style="margin:0;font-size:12.5px;line-height:1.48;color:#e4dfd6">${step.body}</p>
+          <div style="padding:7px 10px;background:#151717;border-left:3px solid #ff925c;font-size:11px;line-height:1.4;color:#d0c8bd">
+            <span class="mono" style="color:#ff925c;font-weight:700;font-size:9.5px;letter-spacing:0.08em">TIP · </span>${step.tip}
           </div>
         </div>
 
@@ -363,14 +363,14 @@ export function renderTutorialModal(container, tutState) {
               <button data-tut-jump="${i}" title="Step ${i + 1}" class="tut-step-dot ${i < idx ? 'done' : i === idx ? 'active' : ''}"></button>`).join('') : `<span class="mono" style="font-size:9.5px;color:#9AA3B8">SECTION GUIDE</span>`}
           </div>
           <div style="display:flex;gap:6px;align-items:center">
-            ${steps.length > 1 && !isFirst ? `<button data-act="tut-prev" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;font-size:10px;font-weight:600;color:#C3CADB">← BACK</button>` : ''}
+            ${steps.length > 1 && !isFirst ? `<button data-act="tut-prev" class="mono pill-btn" style="padding:6px 10px;border:1px solid #605449;font-size:10px;font-weight:600;color:#e0d8c9">← BACK</button>` : ''}
             ${isLast ? (isLobby ? `
-              <button data-act="close-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;font-size:10px;color:#C3CADB">STAY HERE</button>
-              <button data-act="tut-guided-start" class="mono pill-btn" style="padding:7px 12px;background:${TEAL};color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.05em">GUIDED TURN 1 →</button>
+              <button data-act="close-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #605449;font-size:10px;color:#e0d8c9">STAY HERE</button>
+              <button data-act="tut-guided-start" class="mono pill-btn" style="padding:7px 12px;background:#ff925c;color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.05em">GUIDED TURN 1 →</button>
             ` : `
-              <button data-act="close-tutorial" class="mono pill-btn" style="padding:7px 14px;background:${TEAL};color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.06em">GOT IT ✓</button>
+              <button data-act="close-tutorial" class="mono pill-btn" style="padding:7px 14px;background:#ff925c;color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.06em">GOT IT ✓</button>
             `) : `
-              <button data-act="tut-next" class="mono pill-btn" style="padding:7px 14px;background:${TEAL};color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.06em">NEXT →</button>
+              <button data-act="tut-next" class="mono pill-btn" style="padding:7px 14px;background:#ff925c;color:#070A12;font-size:10.5px;font-weight:800;letter-spacing:0.06em">NEXT →</button>
             `}
           </div>
         </div>
@@ -413,12 +413,12 @@ export function renderLiveCoachBar(state, tableTab, mapViewMode) {
   return `
     <div class="coach-bar mono" role="status">
       <div style="display:flex;align-items:center;gap:10px;min-width:0">
-        <span style="padding:2px 7px;background:${TEAL};color:#070A12;font-weight:800;font-size:9.5px;flex:none">${stepLabel}</span>
+        <span style="padding:2px 7px;background:#ff925c;color:#070A12;font-weight:800;font-size:9.5px;flex:none">${stepLabel}</span>
         <span style="color:#F2EFE6;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${hint}</span>
       </div>
       <div style="display:flex;gap:8px;flex:none">
         <button data-act="open-tutorial" style="padding:3px 9px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:9.5px;font-weight:700">GUIDE THIS SECTION</button>
-        <button data-act="dismiss-coach" style="padding:3px 8px;border:1px solid #35405C;color:#9AA3B8;font-size:9.5px">GOT IT ×</button>
+        <button data-act="dismiss-coach" style="padding:3px 8px;border:1px solid #605449;color:#9AA3B8;font-size:9.5px">GOT IT ×</button>
       </div>
     </div>`;
 }

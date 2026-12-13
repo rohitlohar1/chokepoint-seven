@@ -1,0 +1,356 @@
+/* The player works on one decision at a time. The rails now open as separate views. */
+#app .assembly {
+  --gold:var(--warm);--rule:var(--line);--brass:var(--warm);--ember:var(--fire);
+  --card:var(--surface);--dust:var(--muted);--ivory:var(--paper);
+  background:linear-gradient(#0e1214e8,#0e1214fa),url(/office.png) center/cover;
+}
+.assembly #table-defcon-glow {display:none}
+.assembly>header {height:68px!important;background:var(--base);border-bottom:1px solid var(--rule)!important}
+.assembly>header>div:nth-child(2){flex:0 1 240px!important}
+.assembly>header>div:nth-child(2)>span:last-child {font-size:10px!important}
+.assembly .resources {display:flex;flex:auto;gap:clamp(10px,2vw,42px);justify-content:center}
+.assembly .resources span,.assembly .nation-banner small,.assembly .turn-advice small,.assembly .turn-bar small,.assembly .session-tag {
+ display:block;font:600 10px/1.4 'IBM Plex Mono',monospace;letter-spacing:.12em;color:var(--brass);text-transform:uppercase;
+}
+.assembly .resources b {display:block;text-align:center;font:normal 21px Georgia,serif;color:var(--ivory)}
+.assembly .table-body-grid {display:grid;grid-template-columns:clamp(225px,17vw,290px) minmax(0,1fr);min-height:0;overflow:hidden}
+.assembly .ministries-nav {background:linear-gradient(150deg,#191d1eef,#101415fa);display:flex;flex-direction:column;overflow:auto;border-right:1px solid var(--rule)}
+.assembly .nation-banner {display:flex;gap:13px;align-items:center;padding:24px 16px;border-bottom:1px solid var(--rule);font:normal 21px/1.15 Georgia,serif}
+.assembly .nation-banner i {width:31px;height:42px;flex:none;clip-path:polygon(0 0,100% 0,100% 100%,50% 85%,0 100%)}
+.assembly .nation-banner small {margin-bottom:4px}
+.assembly .p1-desk-tabs {flex-direction:column;background:none;overflow:visible;border:0;padding:9px 0}
+.assembly .p1-desk-tab,.assembly .rivals-link {display:flex;align-items:center;justify-content:flex-start;gap:12px;padding:0 clamp(12px,1.1vw,20px);min-height:clamp(42px,6vh,66px);border:0;border-left:3px solid transparent;color:var(--dust);font:600 clamp(13px,.93vw,17px) Archivo,sans-serif;letter-spacing:0}
+.assembly .p1-desk-tab svg,.assembly .rivals-link svg {color:var(--gold);width:22px;height:22px}
+.assembly :is(.p1-desk-tab,.rivals-link):hover,.assembly .p1-desk-tab[aria-selected=true],.assembly .rivals-link[aria-pressed=true] {background:linear-gradient(90deg,#ff683837,#ff68380a);border-left-color:var(--fire);color:var(--paper)}
+.assembly .p1-tab-pill {margin-left:auto;font-size:10px;background:none;color:var(--dust)}
+.assembly .p1-tab-pill.warn {color:var(--warm);background:#ff68381a;border:1px solid #ff925455}
+.assembly .rivals-link {border-top:1px solid var(--rule)}
+.assembly .turn-advice {margin-top:auto;padding:20px;border-top:1px solid var(--rule);background:#080b0c80}
+.assembly .turn-advice b {display:block;font:22px Georgia,serif;margin:9px 0}
+.assembly .turn-advice p {color:var(--dust);font-size:14px;line-height:1.5;margin:0}
+.assembly:not([data-view="0"]) .table-left-rail,.assembly:not([data-view="2"]) .table-right-rail,.assembly:not([data-view="1"]) .table-center-col {display:none}
+.assembly .table-center-col {background:transparent}
+.assembly .desk-title {padding:clamp(14px,2vh,24px) 2.4%;background:linear-gradient(90deg,#101314 1%,#101314d4 30%,transparent),url(/passage.png) 50% 43%/cover;border-bottom:1px solid var(--rule)}
+.assembly[data-section=CONGRESS] .desk-title {background-image:linear-gradient(90deg,#101314 1%,#101314b0 32%,transparent 76%),url(/assembly.png);background-position:center 42%}
+.assembly .desk-title small {display:none}
+.assembly .desk-title h1 {margin:0;font-size:clamp(32px,2.8vw,50px);font-weight:400}
+.assembly .desk-title p {margin:8px 0 0;color:#f2e7d3;font:15px/1.4 Archivo,sans-serif;text-shadow:0 1px 4px black}
+.assembly .desk-wire {order:3;background:#131719!important;border-block:1px solid var(--rule);padding:8px 18px!important}
+.assembly .table-desk-pane {padding:clamp(14px,2vh,24px) 2.4%}
+.assembly .table-desk-pane .seg-tabs {background:transparent;border:none;padding:0;gap:4px}
+.assembly .table-desk-pane .seg-tabs button {font:600 14px/1.25 Archivo,sans-serif;padding:10px 18px;color:var(--dust);background:none;border:0!important;border-bottom:2px solid transparent!important}
+.assembly .table-desk-pane .seg-tabs button[aria-selected=true],.assembly .table-desk-pane .seg-tabs button:hover {background:linear-gradient(transparent,#ff683815)!important;color:var(--gold)!important;border-bottom-color:var(--fire)!important}
+.assembly .turn-bar {display:flex;align-items:stretch;gap:0;flex:none;background:var(--surface);border-top:1px solid var(--line);padding:10px 18px;min-height:74px}
+.assembly .turn-bar button {padding:6px 26px;border-right:1px solid var(--rule);font:normal 19px/1.4 Georgia,serif}
+.assembly .turn-bar button:hover {color:var(--gold);background:#ffffff09}
+.assembly .orders-link {flex:1}
+.assembly .turn-bar [data-desk-next],.assembly [data-act=seal-transmit] {margin-left:auto;background:var(--fire)!important;box-shadow:none;min-width:225px;text-align:center;color:#261908!important;font-weight:700}
+.assembly .turn-bar [data-desk-next]:hover,.assembly [data-act=seal-transmit]:hover {filter:brightness(1.13)}
+.assembly[data-view="1"] .back-desk,.assembly[data-view="2"] :is(.orders-link,[data-desk-next]),.assembly[data-view="0"] .partner-link{display:none}
+.assembly .table-left-rail,.assembly .table-right-rail {width:min(900px,96%);margin:0 auto;max-width:none;height:100%;background:#131719de;border-inline:1px solid var(--rule)}
+.assembly .table-standings-list {grid-template-columns:1fr 1fr;grid-template-rows:repeat(6,1fr);grid-auto-flow:column;min-height:350px}
+.assembly .standing-row span {font-size:15px!important}
+.assembly .table-right-rail {padding-inline:clamp(14px,3vw,45px)}
+.assembly .table-right-rail>div:nth-child(2),.assembly #slip-pane-CABINET>div:nth-child(2) {display:grid!important;grid-template-columns:1fr 1fr!important;gap:10px!important}
+.assembly .review-context {display:flex;flex-wrap:wrap;gap:8px 24px;font-size:14px;color:var(--gold)}
+.assembly .table-right-rail>div:last-child {position:sticky;bottom:0;background:#131719}
+.assembly .table-right-rail [data-act=seal-transmit] {width:100%;justify-content:center;gap:18px}
+.assembly .table-right-rail .seg-tab {min-height:39px;font-size:12px}
+.assembly .table-right-rail .slip-drawer-body {min-height:175px}
+.assembly .table-right-rail #slip-combo {min-height:90px!important}
+.assembly #p1-body-CONGRESS {gap:clamp(12px,1.8vh,24px)!important}
+.assembly .session-layout {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);border:1px solid var(--rule);background:var(--surface);position:relative}
+.assembly .session-layout:before,.assembly .session-layout:after {content:'';position:absolute;width:19px;height:19px;pointer-events:none}
+.assembly .session-layout:before {border-top:2px solid var(--gold);border-left:2px solid var(--gold);top:-1px;left:-1px}
+.assembly .session-layout:after {border-bottom:2px solid var(--gold);border-right:2px solid var(--gold);bottom:-1px;right:-1px}
+.assembly .motion,.assembly .chamber {padding:clamp(22px,2.15vw,45px);min-width:0;display:flex;flex-direction:column;justify-content:center;gap:clamp(12px,1.8vh,22px)}
+.assembly .session-tag {font-size:12px;color:var(--gold);letter-spacing:.14em}
+.assembly .motion h2 {font:normal clamp(28px,2.45vw,48px)/1.05 Georgia,serif;margin:0;letter-spacing:-.03em}
+.assembly .motion p,.assembly .motion .p1-meta-note,.assembly .chamber p {margin:0;font-size:clamp(14px,1.02vw,18px);line-height:1.55;color:#d3d6cb}
+.assembly .motion .p1-field-row {flex-wrap:wrap}
+.assembly .motion .p1-choice-btn {font-size:13px;padding:8px 10px;background:var(--raised)}
+.assembly .ballot-heading {display:flex;justify-content:space-between;align-items:center;padding-top:20px;border-top:1px solid var(--rule);font:23px Georgia,serif}
+.assembly .ballot-heading span {color:var(--gold);font:600 14px Archivo,sans-serif}
+.assembly .ballot-options {display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.assembly .AYE {--vote:#66cfba}
+.assembly .NAY {--vote:#f38667}
+.assembly .ABSTAIN,.assembly .OPEN {--vote:#dfbc7d}
+.assembly .ballot-options button {padding:14px 4px;font:22px Georgia,serif;color:var(--vote);text-align:center;background:#0711115c;border:1px solid var(--rule)}
+.assembly .ballot-options button:hover {border-color:var(--vote)}
+.assembly .ballot-options button[aria-pressed=true] {background:color-mix(in srgb,var(--vote) 17%,#081515);border-color:var(--vote);box-shadow:inset 0 -3px var(--vote)}
+.assembly .ballot-options button[aria-pressed=true]:before {content:'✓ ';font:16px sans-serif}
+.assembly .ballot-options small {font:13px Archivo,sans-serif;color:var(--dust);display:block;margin-top:4px}
+.assembly .motion .ballot-status {font-size:14px}
+.assembly .pledge {color:var(--gold);font-size:14px;align-self:flex-start}
+.assembly .pledge:hover {text-decoration:underline}
+.assembly .chamber {background:radial-gradient(ellipse at center,#2a423e44,transparent 75%),#0c0e1090;text-align:center;align-items:center;gap:12px;border-left:1px solid var(--rule)}
+.assembly .chamber svg {display:block;width:100%;max-width:min(620px,65vh);overflow:visible}
+.assembly .chamber text {text-anchor:middle;font-family:Georgia,serif;fill:var(--ivory);pointer-events:none}
+.assembly .chamber .result-key {font:600 14px monospace;letter-spacing:.18em;fill:var(--gold)}
+.assembly .verdict {font-size:44px}
+.assembly .seat {cursor:pointer;outline:none}
+.assembly .seat path {fill:color-mix(in srgb,var(--vote) 26%,#0c1716);stroke:#081112;stroke-width:4;transition:fill .18s}
+.assembly .seat circle {fill:var(--vote)}
+.assembly .seat text {font-family:monospace;font-weight:700}
+.assembly .seat:is(:focus,:hover,.inspected) path {fill:color-mix(in srgb,var(--vote) 60%,#091516)}
+.assembly .seat.own path {stroke:#fff4d6;stroke-width:6}
+.assembly .tally {display:flex;gap:clamp(14px,2vw,40px);justify-content:center}
+.assembly .tally span {display:flex;align-items:center;gap:7px;font-size:14px;color:var(--dust)}
+.assembly .tally i {background:var(--vote);width:9px;height:9px;border-radius:50%}
+.assembly .tally b {color:var(--vote);font:26px Georgia,serif}
+.assembly .chamber p {font-size:13px}
+.assembly .seat-note {padding-top:13px;border-top:1px solid var(--rule);width:100%;min-height:64px;color:var(--dust);font-size:14px;line-height:1.4}
+.assembly .seat-note b {display:block;font-weight:600;color:var(--ivory)}
+.assembly .law-book {border-block:1px solid var(--rule);margin-top:16px;padding:15px 5px}
+.assembly .law-book summary {cursor:pointer;color:var(--brass);font-size:15px}
+.assembly .law-book[open] summary {margin-bottom:14px}
+@media(max-width:1400px){
+ .assembly>header [aria-label="Turn timeline"] {display:none!important}
+ .assembly>header>div:nth-child(2){flex:0 0 auto!important;flex-direction:column;justify-content:center;gap:3px!important}
+ .assembly .resources {gap:13px}
+ .assembly .resources span {font-size:9px}
+ .assembly .motion,.assembly .chamber {padding:22px}
+}
+@media(max-width:1200px){
+ .assembly>header {height:auto!important;flex-wrap:wrap;align-items:center!important;gap:5px;padding:7px 10px}
+ .assembly .resources {order:8;flex:1 0 100%;justify-content:space-around;border-top:1px solid var(--rule);padding-top:5px!important}
+ .assembly .resources b {display:inline;font-size:16px;margin-left:7px}
+ .assembly>header>div:nth-child(2) {flex:auto!important;flex-direction:row;align-items:center;gap:10px!important}
+ .assembly .turn-bar button {padding:7px 15px;font-size:16px}
+ .assembly .table-body-grid {grid-template-columns:204px minmax(0,1fr)}
+ .assembly .p1-desk-tab,.assembly .rivals-link {gap:8px;font-size:13px;padding-inline:9px}
+ .assembly .turn-advice {padding:14px}
+ .assembly .turn-advice b {font-size:18px}
+ .assembly .turn-advice p {font-size:12px}
+ .assembly .motion,.assembly .chamber {padding:16px}
+ .assembly .tally {gap:10px}
+ .assembly .tally span {font-size:12px}
+ .assembly .tally b {font-size:20px}
+}
+@media(max-width:1000px){
+ .assembly .table-body-grid {grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr)}
+ .assembly .ministries-nav {display:block;border-bottom:1px solid var(--rule);overflow:hidden}
+ .assembly .p1-desk-tabs {flex-direction:row;overflow-x:auto;padding:0}
+ .assembly .p1-desk-tab {white-space:nowrap;min-height:44px;flex:none;padding-inline:12px;border-left:none;border-bottom:2px solid transparent}
+ .assembly .p1-desk-tab[aria-selected=true] {border-color:var(--gold)}
+ .assembly .nation-banner,.assembly .turn-advice,.assembly .rivals-link {display:none}
+ .assembly .desk-title p {font-size:13px}
+ .assembly .desk-title h1 {font-size:31px}
+}
+@media(max-width:800px){
+ .assembly .session-layout {display:flex;flex-direction:column}
+ .assembly .chamber {order:-1;gap:6px;padding:13px;border-left:0;border-bottom:1px solid var(--rule)}
+ .assembly .chamber svg {max-width:320px}
+ .assembly .seat-note {padding-top:8px;min-height:0;font-size:12px}
+ .assembly .seat-note b {display:inline}
+ .assembly .motion {padding:16px;gap:10px}
+ .assembly .session-tag {font-size:10px}
+ .assembly .motion h2 {font-size:26px}
+ .assembly .motion p,.assembly .motion .ballot-status {font-size:13px}
+ .assembly .ballot-heading {padding-top:12px;font-size:20px}
+ .assembly .ballot-options button {padding:9px 2px;font-size:18px}
+ .assembly .desk-title p,.assembly .desk-wire {display:none!important}
+ .assembly .table-desk-pane .seg-tabs button {font-size:12px;padding:8px 6px}
+ .assembly .turn-bar {min-height:55px;padding:5px;gap:3px}
+ .assembly .turn-bar button {padding:6px;min-width:0;font:600 12px Archivo,sans-serif}
+ .assembly .turn-bar [data-desk-next] {min-width:0;width:33%;padding:8px}
+ .assembly .turn-bar small {font-size:9px;letter-spacing:0}
+ .assembly .turn-bar .partner-link {max-width:28%}
+ .assembly .table-standings-list {grid-template-columns:1fr;grid-template-rows:repeat(12,1fr);min-height:500px}
+ .assembly .table-right-rail .slip-drawer-body {min-height:250px}
+ .assembly .table-right-rail>div:nth-child(2) {grid-template-columns:1fr!important}
+ .assembly .table-right-rail [data-act=seal-transmit] {min-width:0}
+ .assembly .resources {flex-wrap:wrap;gap:4px!important}
+ .assembly .resources span {letter-spacing:0}
+ .assembly .resources b {margin-left:2px}
+ .assembly>header>div:nth-child(2){order:3;justify-content:flex-start}
+ .assembly>header>div:last-child {order:4}
+ .assembly .table-right-rail,.assembly .table-left-rail {width:100%}
+}
+@media(max-width:540px){
+ .assembly .resources span {text-align:center;font-size:8px}
+ .assembly .resources b {display:block;font-size:15px}
+ .assembly .seat-note {line-height:1.3}
+ .assembly .table-right-rail #slip-pane-CABINET>div:nth-child(2) {grid-template-columns:1fr!important}
+ .assembly .table-right-rail .slip-drawer-body {min-height:310px}
+ .assembly .turn-bar .orders-link {font-size:11px}
+ .assembly .desk-title {padding:10px 12px}
+ .assembly .desk-title h1 {font-size:24px}
+ .assembly .p1-desk-tab svg {width:17px}
+}
+.assembly .resources {align-items:center}
+.assembly .review-context button {text-decoration:underline;text-underline-offset:3px}
+.assembly .hand-card>span:last-child>span:nth-child(2) {font-size:11px!important}
+.assembly .hand-card>span:last-child>span:first-child {font-size:13px!important}
+.assembly .hand-card [data-card-hint] {font-size:10px!important}
+.assembly .motion .p1-field-label {width:100%;flex:none}
+.assembly .motion .p1-field-row {gap:5px}
+.assembly .table-right-rail>div:last-child {padding-bottom:8px}
+@media(min-width:1001px) and (max-height:850px) {
+ .assembly .desk-title {padding-block:14px}
+ .assembly .desk-title h1 {font-size:36px}
+ .assembly .motion,.assembly .chamber {gap:11px;padding:18px}
+ .assembly .motion p,.assembly .motion .p1-meta-note {font-size:14px}
+ .assembly .chamber svg {max-width:52vh}
+ .assembly .p1-desk-tab {min-height:46px}
+ .assembly .turn-advice {padding:14px}
+ .assembly .turn-advice p {font-size:13px}
+}
+@media(max-width:800px){
+ .assembly .motion .p1-field-label {width:auto}
+ .assembly .turn-bar .back-desk {flex:1}
+ .assembly .chamber {order:0}
+ .assembly .motion:has(.ballot-options) {order:1}
+}
+
+/* One scrolling document per section. The map keeps its own pan/zoom surface. */
+.assembly:not([data-section=ORDERS]) .table-stage-viewport {
+  overflow:auto;
+  scrollbar-gutter:stable;
+  overscroll-behavior:contain;
+  scroll-padding-block:16px;
+  container-type:inline-size;
+}
+.assembly .desk-title,.assembly .table-desk-pane,.assembly .table-desk-scroll-safe {
+  flex:none;overflow:visible;min-width:0;
+}
+.assembly .table-desk-pane {gap:16px;padding-bottom:26px}
+.assembly .table-desk-scroll-safe {gap:16px;padding:0}
+.assembly .table-desk-pane :is(.p1-grid-2,.p1-grid-3) {min-width:0;align-items:start;gap:clamp(14px,1.25vw,22px)}
+.assembly .p1-grid-2>*,.assembly .p1-grid-3>*,.assembly .p1-field-row>* {min-width:0;max-width:100%}
+.assembly .p1-panel,.assembly .p1-track-card {
+  --pad:clamp(15px,1.3vw,22px);
+  padding:var(--pad);gap:14px;min-width:0;
+  background:var(--surface);border:1px solid var(--line);
+  overflow-wrap:anywhere;
+}
+.assembly .p1-panel-head {gap:6px 12px;min-height:36px;padding-bottom:12px;align-items:center}
+.assembly .p1-panel-head h3 {font:400 clamp(20px,1.45vw,26px)/1.15 Georgia,serif}
+.assembly .p1-panel-head .p1-meta-note,.assembly .port-meta,.assembly .p1-field-label,.assembly .p1-route-selects label {
+  font:500 12px/1.45 'IBM Plex Mono',monospace;
+  letter-spacing:0;color:var(--dust);
+}
+.assembly .p1-meta-note,.assembly .p1-contract-sub,.assembly .p1-upgrade-desc,.assembly .p1-assess-box,.assembly .p1-conc-bar {
+  font:400 clamp(13px,.88vw,15px)/1.48 Archivo,Arial,sans-serif;
+  color:var(--dust);
+}
+.assembly .p1-contract-top,.assembly .p1-upgrade-top,.assembly .port-line {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;
+  font:700 14px/1.35 Archivo,sans-serif;
+}
+.assembly :is(.p1-contract-row,.p1-upgrade-card,.p1-treaty-row,.p1-assess-box,.p1-conc-bar,.p1-metric,.p1-hold-banner,.p1-staged-item) {
+  background:var(--raised);border:1px solid var(--rule);border-left-color:var(--rule)!important;
+  gap:7px;min-width:0;padding:12px;
+}
+.assembly :is(.p1-preview-strip,.p1-staged-box) {background:none}
+.assembly .p1-chip {display:inline-flex;align-items:center;background:var(--base);color:var(--dust);border:1px solid var(--line);letter-spacing:0}
+.assembly .p1-chip.ok {background:#75cfa016;color:#a3dfc2;border-color:#75cfa044}
+.assembly .p1-chip.warn,.assembly .p1-conc-bar.warn {background:#ffae7612;color:var(--warm);border-color:#ffae7644}
+.assembly .p1-chip.danger,.assembly .p1-upgrade-tradeoff {color:#f4ad95}
+.assembly .p1-bar-track {height:4px;background:var(--base)}
+.assembly .p1-bar-fill {height:100%;background:var(--warm)!important}
+.assembly .p1-metric span {color:var(--dust);font-size:11px}
+.assembly .p1-metric strong {font-size:14px}
+.assembly .table-desk-pane :is(.p1-choice-btn,.p1-select,.p1-action-btn) {
+  min-width:0;max-width:100%;min-height:35px;height:auto;padding:8px 11px;
+  font:600 13px/1.35 Archivo,sans-serif;letter-spacing:0;white-space:normal;
+  color:var(--ivory);background:var(--base);border:1px solid var(--line);text-align:center;
+}
+.assembly .table-desk-pane select.p1-select {text-align:left;white-space:nowrap;text-overflow:ellipsis;color-scheme:dark}
+.assembly .table-desk-pane .p1-action-btn,.assembly [data-stage-port] {background:#ff683812;border-color:#ff915970;color:var(--warm)}
+.assembly .table-desk-pane :is(.p1-choice-btn,.p1-action-btn)[aria-pressed=true] {color:#ffcfac;background:#ff68382b;border-color:var(--fire)}
+.assembly .table-desk-pane :is(.p1-choice-btn,.p1-select,.p1-action-btn):hover:not(:disabled) {color:var(--paper);border-color:var(--warm);background:#ff683822}
+.assembly .p1-select:focus-visible,.assembly .table-desk-pane button:focus-visible {outline:2px solid var(--paper);outline-offset:2px}
+.assembly .p1-track-card .p1-contract-top>span:first-child {min-width:0}
+.assembly #p1-body-VICTORY .p1-grid-2 {align-items:stretch}
+.assembly .p1-mandate-adv {color:var(--ivory)}
+.assembly .p1-mandate-draw {color:#f4ad95}
+.assembly .p1-panel .p1-field-row {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;align-items:stretch;
+}
+.assembly .p1-field-row>.p1-field-label {width:auto}
+.assembly .p1-panel .p1-field-row :is(.p1-field-label,select) {grid-column:1/-1}
+.assembly .p1-panel .p1-field-row:has(>button:nth-child(4):last-child) {grid-template-columns:repeat(3,minmax(0,1fr))}
+.assembly .p1-panel .p1-field-row:has(>button:nth-child(6):last-child) {grid-template-columns:repeat(6,minmax(0,1fr))}
+.assembly .p1-panel .p1-field-row:has(>button:nth-child(6):last-child) button {grid-column:span 2}
+.assembly .p1-panel .p1-field-row:has(>button:nth-child(6):last-child) button:nth-last-child(-n+2) {grid-column:span 3}
+.assembly .p1-field-label,.assembly .p1-route-selects label>span {color:var(--warm)}
+.assembly .treaty-tabs {display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
+.assembly .treaty-tabs button {font:600 14px/1.3 Archivo,sans-serif;color:var(--dust);padding:10px 0 12px;text-align:center;border-bottom:2px solid transparent}
+.assembly .treaty-tabs button:hover,.assembly .treaty-tabs button[aria-pressed=true] {color:var(--warm);border-color:var(--fire);background:linear-gradient(transparent,#ff683815)}
+.assembly .treaty-form,.assembly .incoming-deals {display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.assembly .port-projects {display:grid;gap:0}
+.assembly .port-project {display:grid;gap:6px;padding:15px 0;border-bottom:1px solid var(--rule)}
+.assembly .port-project:first-child {padding-top:0}
+.assembly .port-project:last-child {padding-bottom:0;border-bottom:0}
+.assembly .port-line strong {font-size:16px}
+.assembly .port-line button {min-width:112px}
+.assembly .port-meta {color:var(--warm);font-size:11.5px}
+.assembly .port-project .p1-upgrade-tradeoff {font:400 13px/1.35 Archivo,sans-serif;color:var(--dust)}
+.assembly .port-project:has([aria-pressed=true]) strong {color:var(--warm)}
+.assembly .treaty-form .p1-action-btn,.assembly [data-act=toggle-stage-contract] {min-height:40px}
+.assembly .table-desk-pane :is(.p1-chip,.p1-metric,.p1-contract-top) {overflow-wrap:normal}
+.assembly .p1-contract-row[data-locked=true] {background:var(--base);color:var(--dust)}
+.assembly .table-desk-pane .p1-track-card .p1-contract-top span:first-child {color:var(--ivory)!important}
+.assembly .table-desk-pane .p1-contract-row [style*="font-size:10px"] {font-size:12px!important}
+.assembly .table-desk-pane .p1-contract-row .p1-contract-top {font-size:14px!important}
+.assembly .table-desk-pane .p1-contract-row .p1-choice-btn {font-size:12px!important}
+.assembly .table-desk-pane .p1-panel {container-type:inline-size}
+@container (max-width:510px) {
+ .assembly .p1-panel-head {align-items:start;flex-direction:column}
+ .assembly .p1-panel .p1-grid-2 {grid-template-columns:1fr}
+ .assembly .p1-preview-strip {grid-template-columns:repeat(2,minmax(0,1fr))}
+ .assembly .p1-field-row .p1-choice-btn {padding-inline:6px}
+}
+@container (max-width:850px) {
+ .assembly .table-desk-scroll-safe>.p1-grid-2,.assembly .table-desk-pane>.p1-grid-2 {grid-template-columns:1fr}
+ .assembly .p1-grid-3 {grid-template-columns:1fr}
+ .assembly #p1-body-PORTS .p1-panel[aria-label="Negotiated treaties"] {order:-1}
+ .assembly #p1-body-CONTRACTS .p1-panel[aria-label="Contract a new route"] {order:-1}
+}
+@container (max-width:390px) {
+ .assembly .p1-panel .p1-field-row:has(>button:nth-child(4):last-child) {grid-template-columns:1fr}
+ .assembly .p1-panel .p1-field-row:has(>button:nth-child(6):last-child) button {grid-column:span 3}
+ .assembly .p1-panel .p1-field-row:has(>button:nth-child(6):last-child) button:last-child {grid-column:1/-1}
+ .assembly .treaty-tabs button {font-size:12px}
+ .assembly .p1-panel .p1-route-selects,.assembly .p1-panel [style*="grid-template-columns:1fr 1fr"] {grid-template-columns:1fr!important}
+}
+.assembly .lane-caption {display:flex;align-items:center;flex:none;flex-wrap:wrap;gap:5px 12px;padding:7px 14px;border-top:1px solid var(--rule)}
+.assembly #focus-note {font-size:11px;color:var(--dust);line-height:1.45}
+.assembly .turn-bar [data-desk-next],.assembly [data-act=seal-transmit] {font:800 13px/1.4 Archivo,sans-serif;text-transform:uppercase;letter-spacing:.06em}
+.assembly .table-right-rail .slip-drawer-body {flex:1 0 auto;overflow:visible;min-height:0}
+.assembly .table-right-rail>div:last-child {bottom:-16px;padding-bottom:16px}
+.assembly .table-right-rail .p1-staged-item {flex-wrap:wrap}
+.assembly .table-stage-viewport {scrollbar-color:#af8066 #191b1b}
+.assembly #p1-body-PORTS>.p1-grid-2 {align-items:stretch}
+.assembly .table-desk-pane .p1-action-btn:disabled,.assembly .table-desk-pane .p1-choice-btn:disabled {opacity:.65}
+.assembly .table-desk-pane .p1-panel .p1-field-row:has(#p1-treaty-partner) {grid-template-columns:minmax(0,1fr)}
+.assembly .table-desk-pane .seg-tabs {flex-wrap:wrap;gap:2px}
+@media(max-width:1000px) {
+ .assembly .p1-desk-tabs {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));overflow:visible;gap:0}
+ .assembly .p1-desk-tab {flex-direction:column;justify-content:center;align-items:center;gap:4px;text-align:center;white-space:normal;position:relative;padding:7px 3px;font-size:12px}
+ .assembly .p1-desk-tab .p1-tab-pill {display:none}
+ .assembly .p1-desk-tab .p1-tab-pill.warn {display:block;position:absolute;right:10%;top:6px;background:var(--fire);width:6px;height:6px;font-size:0;padding:0;border-radius:50%;border:none}
+ .assembly .table-body-grid {grid-template-rows:auto minmax(0,1fr)}
+}
+@media(max-width:760px) {
+ .assembly .p1-desk-tabs {grid-template-columns:repeat(12,minmax(0,1fr))}
+ .assembly .p1-desk-tab {grid-column:span 3;min-height:36px;font-size:12px;padding:4px 6px}
+ .assembly .p1-desk-tab:nth-child(n+5) {grid-column:span 4}
+ .assembly .p1-desk-tab svg {display:none}
+ .assembly .p1-desk-tab .p1-tab-pill.warn {top:4px;right:3px;width:5px;height:5px}
+ .assembly .table-desk-pane .seg-tabs button {padding:9px 7px;font-size:12px;flex:1 1 44%}
+ .assembly .turn-bar [data-desk-next] {font-size:11px;letter-spacing:.02em}
+ .assembly .table-desk-pane .p1-panel-head {flex-direction:row;align-items:center}
+ .assembly .table-desk-pane .p1-panel {gap:12px}
+ .assembly .lane-caption {padding:8px 12px}
+ .assembly #focus-note {flex-basis:100%}
+ .assembly .p1-preview-strip .p1-metric {padding:8px}
+ .assembly .table-desk-pane .treaty-form .p1-field-row:has([data-p1-tcomp]) {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:420px) {
+ .assembly .p1-preview-strip[style] {grid-template-columns:1fr!important}
+ .assembly .p1-preview-strip[style] .p1-metric {flex-direction:row;align-items:center;justify-content:space-between}
+ .assembly .port-line button {min-width:0}
+ .assembly .table-desk-pane .p1-panel .p1-field-row:has([data-p1-tcomp]) {grid-template-columns:1fr 1fr 1fr}
+}

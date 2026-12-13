@@ -5,7 +5,7 @@
 }
 
 .relay-name-field label {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 8px;
     letter-spacing: .09em;
 }
@@ -14,15 +14,15 @@
     width: 160px;
     min-height: 34px;
     padding: 6px 9px;
-    border: 1px solid #35405c;
-    color: #f2efe6;
-    background: #070a12;
+    border: 1px solid #605449;
+    color: #f7efdb;
+    background: #0e1214;
     font: 12px 'IBM Plex Mono', monospace;
 }
 
 .relay-player-country {
     margin: 5px 0 0;
-    color: #a8b3ca;
+    color: #c5c1ba;
     font-size: 11px;
     line-height: 1.4;
 }
@@ -33,22 +33,22 @@
     align-items: center;
     gap: 8px;
     padding: 8px 12px;
-    border: 1px solid #35405c;
-    color: #c3cadb;
+    border: 1px solid #605449;
+    color: #e0d8c9;
     font-size: 9px;
     letter-spacing: .04em;
 }
 
 .social-trigger:hover,
 .social-trigger[aria-expanded="true"] {
-    border-color: #2fd6b5;
-    color: #2fd6b5;
+    border-color: #ff995f;
+    color: #ff995f;
 }
 
 [data-hub-unread] {
     padding: 2px 5px;
-    background: #2fd6b5;
-    color: #070a12;
+    background: #ff995f;
+    color: #0e1214;
     font-size: 9px;
     font-weight: 600;
 }
@@ -61,11 +61,11 @@
     display: block;
     font-size: 9px;
     font-weight: 500;
-    color: #9aa3b8;
+    color: #c5c1ba;
 }
 
 .standing-row[data-you="true"] .relay-friend-tag {
-    color: #35405c;
+    color: #605449;
 }
 
 .social-hub {
@@ -78,9 +78,9 @@
     max-height: 640px;
     display: flex;
     flex-direction: column;
-    background: #0c111f;
-    border: 1px solid #35405c;
-    border-top: 3px solid #2fd6b5;
+    background: #171b1c;
+    border: 1px solid #605449;
+    border-top: 3px solid #ff995f;
     box-shadow: 0 20px 65px #0009;
 }
 
@@ -96,7 +96,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 17px 18px;
-    border-bottom: 1px solid #27304a;
+    border-bottom: 1px solid #413b33;
 }
 
 .social-hub-header>div {
@@ -107,7 +107,7 @@
 }
 
 .social-hub-header span {
-    color: #2fd6b5;
+    color: #ff995f;
     font-size: 9px;
     letter-spacing: .13em;
 }
@@ -121,30 +121,30 @@
     min-width: 34px;
     min-height: 34px;
     text-align: center;
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 25px;
 }
 
 .social-tabs {
     display: flex;
     flex: none;
-    border-bottom: 1px solid #27304a;
+    border-bottom: 1px solid #413b33;
 }
 
 .social-tabs>button {
     flex: 1;
     min-height: 44px;
     padding: 12px 10px;
-    color: #9aa3b8;
+    color: #c5c1ba;
     border-bottom: 2px solid transparent;
     font-size: 9px;
     text-align: center;
 }
 
 .social-tabs>button[aria-selected="true"] {
-    color: #2fd6b5;
-    border-bottom-color: #2fd6b5;
-    background: #151c30;
+    color: #ff995f;
+    border-bottom-color: #ff995f;
+    background: #232625;
 }
 
 .social-chat-panel {
@@ -159,7 +159,7 @@
     padding: 12px 16px 8px;
     font-size: 8px;
     letter-spacing: .04em;
-    color: #8490aa;
+    color: #b3aba1;
 }
 
 .social-messages {
@@ -183,32 +183,32 @@
 }
 
 .social-message strong {
-    color: #f2efe6;
+    color: #f7efdb;
     overflow-wrap: anywhere;
 }
 
 .social-message[data-own="true"] strong {
-    color: #2fd6b5;
+    color: #ff995f;
 }
 
 .social-message>div>span {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 8px;
 }
 
 .social-message time {
     margin-left: auto;
     flex: none;
-    color: #8490aa;
+    color: #b3aba1;
     font-size: 9px;
 }
 
 .social-message>p {
     margin: 6px 0 0;
     padding: 10px 12px;
-    background: #151c30;
-    color: #c3cadb;
-    border-left: 2px solid #35405c;
+    background: #232625;
+    color: #e0d8c9;
+    border-left: 2px solid #605449;
     font-size: 12px;
     line-height: 1.6;
     white-space: pre-wrap;
@@ -217,14 +217,14 @@
 }
 
 .social-message[data-own="true"]>p {
-    border-left-color: #2fd6b5;
+    border-left-color: #ff995f;
 }
 
 .social-system-message {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 10px;
     line-height: 1.6;
-    border-left: 2px solid #ffb62766;
+    border-left: 2px solid #ffc08b66;
     padding-left: 9px;
     overflow-wrap: anywhere;
 }
@@ -233,7 +233,7 @@
     padding: 12px 18px;
     font-size: 12px;
     line-height: 1.7;
-    color: #9aa3b8;
+    color: #c5c1ba;
     margin: 0;
 }
 
@@ -243,11 +243,11 @@
     flex-direction: column;
     gap: 9px;
     padding: 14px 16px;
-    border-top: 1px solid #27304a;
+    border-top: 1px solid #413b33;
 }
 
 .social-composer>label {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 8px;
     letter-spacing: .1em;
 }
@@ -256,9 +256,9 @@
     resize: vertical;
     min-height: 62px;
     max-height: 120px;
-    background: #070a12;
-    color: #f2efe6;
-    border: 1px solid #35405c;
+    background: #0e1214;
+    color: #f7efdb;
+    border: 1px solid #605449;
     padding: 10px;
     font: 12px/1.5 'Archivo', sans-serif;
 }
@@ -271,7 +271,7 @@
 }
 
 .social-composer>div>span {
-    color: #8490aa;
+    color: #b3aba1;
     font-size: 8px;
 }
 
@@ -279,16 +279,16 @@
     min-height: 34px;
     min-width: 70px;
     padding: 9px 12px;
-    background: #2fd6b5;
-    color: #070a12;
+    background: #ff995f;
+    color: #0e1214;
     text-align: center;
     font-size: 9px;
     font-weight: 600;
 }
 
 .social-composer button:disabled {
-    background: #1b2434;
-    color: #8490aa;
+    background: #292b29;
+    color: #b3aba1;
     cursor: not-allowed;
 }
 
@@ -296,8 +296,8 @@
     flex: none;
     margin: 0;
     padding: 10px 16px;
-    border-top: 1px solid #ff5436;
-    background: #ff54360d;
+    border-top: 1px solid #ff6744;
+    background: #ff67440d;
     color: #ffb5a7;
     font-size: 11px;
     line-height: 1.5;
@@ -359,22 +359,22 @@
     display: inline-block;
     margin-left: 5px;
     font-size: 7px;
-    color: #2fd6b5;
+    color: #ff995f;
 }
 
 .social-members li>div>span {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 10px;
 }
 
 .social-member-state {
     flex: none;
     font-size: 7px;
-    color: #ffb627;
+    color: #ffc08b;
 }
 
 .social-member-state[data-online="true"] {
-    color: #2fd6b5;
+    color: #ff995f;
 }
 
 .social-name-form {
@@ -383,11 +383,11 @@
     gap: 9px;
     margin-top: 22px;
     padding-top: 18px;
-    border-top: 1px solid #27304a;
+    border-top: 1px solid #413b33;
 }
 
 .social-name-form>label {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 9px;
 }
 
@@ -400,16 +400,16 @@
     flex: 1;
     min-width: 0;
     padding: 10px;
-    background: #070a12;
-    color: #f2efe6;
-    border: 1px solid #35405c;
+    background: #0e1214;
+    color: #f7efdb;
+    border: 1px solid #605449;
     font: 12px 'Archivo', sans-serif;
 }
 
 .social-name-form button {
     padding: 10px 13px;
-    border: 1px solid #2fd6b5;
-    color: #2fd6b5;
+    border: 1px solid #ff995f;
+    color: #ff995f;
     font-size: 9px;
 }
 
@@ -420,13 +420,13 @@
 
 .social-name-form p {
     margin: 0;
-    color: #8490aa;
+    color: #b3aba1;
     font-size: 10px;
     line-height: 1.5;
 }
 
 .social-standings {
-    border-top: 1px solid #27304a;
+    border-top: 1px solid #413b33;
     margin-top: 22px;
     padding-top: 18px;
 }
@@ -434,12 +434,12 @@
 .social-standings h3 {
     margin: 0 0 8px;
     font-size: 10px;
-    color: #ffb627;
+    color: #ffc08b;
 }
 
 .social-standings>p {
     margin: 0;
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 10px;
     line-height: 1.5;
 }
@@ -460,7 +460,7 @@
 }
 
 .social-rank {
-    color: #ffb627;
+    color: #ffc08b;
     width: 22px;
     flex: none;
     font-size: 14px;
@@ -481,7 +481,7 @@
 
 .social-standings li>div>span {
     font-size: 9px;
-    color: #9aa3b8;
+    color: #c5c1ba;
 }
 
 .social-standings li>.social-power {
@@ -495,7 +495,7 @@
 
 .social-up,
 .social-power>.social-up {
-    color: #2fd6b5;
+    color: #ff995f;
 }
 
 .social-down,
@@ -504,9 +504,9 @@
 }
 
 .social-turn-summary {
-    background: #0c111f;
-    border: 1px solid #27304a;
-    border-top: 2px solid #ffb627;
+    background: #171b1c;
+    border: 1px solid #413b33;
+    border-top: 2px solid #ffc08b;
     padding: 15px 16px;
 }
 
@@ -519,7 +519,7 @@
 }
 
 .social-turn-heading>span {
-    color: #ffb627;
+    color: #ffc08b;
     font-size: 8px;
     letter-spacing: .1em;
 }
@@ -539,7 +539,7 @@
     display: flex;
     flex-direction: column;
     gap: 5px;
-    border-left: 2px solid #35405c;
+    border-left: 2px solid #605449;
     padding-left: 10px;
     min-width: 0;
 }
@@ -558,7 +558,7 @@
 }
 
 .social-turn-scores>div>span:last-child {
-    color: #9aa3b8;
+    color: #c5c1ba;
     font-size: 9px;
     line-height: 1.4;
 }

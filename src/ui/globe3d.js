@@ -1,7 +1,8 @@
+import { SEA_COLORS } from './atlas.js';
 import * as THREE from 'three';
 import * as topojson from 'topojson-client';
 import countriesAtlas from 'world-atlas/countries-110m.json';
-import { STRAITS_DEF, STATE_STYLE, TEAL, BLUE, AMBER } from '../game/data.js';
+import { STRAITS_DEF, TEAL, BLUE, AMBER } from '../game/data.js';
 
 // Real geographic coordinates (lat, lon in degrees) for the 6 chokepoints & ports
 const STRAIT_LATLON = {
@@ -11,6 +12,13 @@ const STRAIT_LATLON = {
   hormuz:  [26.5,  56.3],
   malacca: [2.5,  101.5],
   taiwan:  [24.0, 119.5]
+};
+
+// Representative centers of the game's fictional blocs.
+const BLOC_LATLON = {
+  NAU:[41,-98], EUF:[48,9], ERF:[57,66], GEB:[24,46],
+  EAR:[36,111], SAU:[21,78], PRC:[-5,111], LVM:[38,35],
+  SAP:[-20,-58], ACB:[2,19], NAC:[28,11], IPC:[-25,135]
 };
 
 const PORT_LATLON = {
@@ -45,7 +53,7 @@ const MAP_REGION_LABELS = [
   ['GREENLAND', 73, -42, 11]
 ];
 
-const LAND_SHADES = ['#244B63', '#1F4258', '#29536C', '#21475E', '#2B5770', '#1D3E54'];
+const LAND_SHADES = ['#656e60', '#596456', '#707569', '#646855', '#727765', '#545f57'];
 
 // Exact match to Three.js SphereGeometry UV-to-XYZ mapping (verified against three@0.187)
 function latLonToVec3(lat, lon, radius = 1) {
@@ -119,16 +127,16 @@ function getEarthMapCanvases() {
 
   // Deep naval ocean gradient
   const oceanGrad = ctx.createLinearGradient(0, 0, 0, H);
-  oceanGrad.addColorStop(0.0, '#071428');
-  oceanGrad.addColorStop(0.25, '#0B1F3D');
-  oceanGrad.addColorStop(0.5, '#0E284D');
-  oceanGrad.addColorStop(0.75, '#0B1F3D');
-  oceanGrad.addColorStop(1.0, '#071428');
+  oceanGrad.addColorStop(0.0, '#061017');
+  oceanGrad.addColorStop(0.25, '#0e222a');
+  oceanGrad.addColorStop(0.5, '#183741');
+  oceanGrad.addColorStop(0.75, '#0e222a');
+  oceanGrad.addColorStop(1.0, '#061017');
   ctx.fillStyle = oceanGrad;
   ctx.fillRect(0, 0, W, H);
 
   // Subtle lat/lon tactical graticule over ocean
-  ctx.strokeStyle = 'rgba(91, 140, 255, 0.16)';
+  ctx.strokeStyle = 'rgba(154, 201, 210, 0.16)';
   ctx.lineWidth = 1;
   for (let lon = -180; lon <= 180; lon += 30) {
     const x = ((lon + 180) / 360) * W;
@@ -138,7 +146,7 @@ function getEarthMapCanvases() {
     const y = ((90 - lat) / 180) * H;
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(47, 214, 181, 0.28)';
+  ctx.strokeStyle = 'rgba(182, 204, 192, 0.28)';
   ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
 
@@ -160,7 +168,7 @@ function getEarthMapCanvases() {
   });
 
   // Crisp national borders between countries
-  ctx.strokeStyle = 'rgba(138, 198, 232, 0.58)';
+  ctx.strokeStyle = 'rgba(224, 208, 161, 0.58)';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
   if (borders.type === 'MultiLineString') traceMultiLine(ctx, borders.coordinates, W, H);
@@ -169,14 +177,14 @@ function getEarthMapCanvases() {
 
   // Double-pass luminous coastline so continents & islands pop unmistakably
   ctx.save();
-  ctx.strokeStyle = 'rgba(47, 214, 181, 0.34)';
+  ctx.strokeStyle = 'rgba(182, 204, 192, 0.34)';
   ctx.lineWidth = 3.8;
   ctx.beginPath();
   if (coastlines.type === 'MultiLineString') traceMultiLine(ctx, coastlines.coordinates, W, H);
   else if (coastlines.type === 'LineString') traceGeoRing(ctx, coastlines.coordinates, W, H, false);
   ctx.stroke();
 
-  ctx.strokeStyle = '#6FF2D8';
+  ctx.strokeStyle = '#bbb694';
   ctx.lineWidth = 1.45;
   ctx.stroke();
   ctx.restore();
@@ -200,13 +208,13 @@ function getEarthMapCanvases() {
   const emisCanvas = document.createElement('canvas');
   emisCanvas.width = EW; emisCanvas.height = EH;
   const ectx = emisCanvas.getContext('2d');
-  ectx.fillStyle = '#030812';
+  ectx.fillStyle = '#030607';
   ectx.fillRect(0, 0, EW, EH);
 
   countries.features.forEach((feat) => {
     const g = feat.geometry;
     if (!g) return;
-    ectx.fillStyle = '#122E40';
+    ectx.fillStyle = '#292921';
     ectx.beginPath();
     if (g.type === 'Polygon') {
       for (const ring of g.coordinates) traceGeoRing(ectx, ring, EW, EH, true);
@@ -217,13 +225,13 @@ function getEarthMapCanvases() {
     }
     ectx.fill();
   });
-  ectx.strokeStyle = 'rgba(92, 160, 196, 0.42)';
+  ectx.strokeStyle = 'rgba(210, 181, 139, 0.42)';
   ectx.lineWidth = 0.7;
   ectx.beginPath();
   if (borders.type === 'MultiLineString') traceMultiLine(ectx, borders.coordinates, EW, EH);
   ectx.stroke();
 
-  ectx.strokeStyle = '#38DFBF';
+  ectx.strokeStyle = '#d6b780';
   ectx.lineWidth = 1.2;
   ectx.beginPath();
   if (coastlines.type === 'MultiLineString') traceMultiLine(ectx, coastlines.coordinates, EW, EH);
@@ -328,62 +336,196 @@ function makeLabelSprite(title, accentHex, selected = false) {
 }
 
 // Graceful Canvas 2D fallback if WebGL is unavailable
+const laneStops = ['panama','natl','suez','hormuz','malacca','taiwan'];
+
+// Stylized sea corridors between the six game locations.
+const via={
+  panama:[[15,-77],[18,-74],[22,-70],[31,-52]],
+  natl:[[36,-7],[36,-4],[38,5],[36,12],[34,22],[32,32]],
+  suez:[[27,34],[13,43],[12,48],[17,60],[24,60]],
+  hormuz:[[24,59],[5,73],[5,81],[6,94],[5,99]],
+  malacca:[[1.1,103.8],[2,105],[13,114],[21,118]],
+  taiwan:[[21,123],[25,148],[22,175],[18,-155],[10,-100],[6,-81]]
+};
+const corridors=laneStops.map((id,i)=>({
+  id, stops:[STRAIT_LATLON[id],...via[id],STRAIT_LATLON[laneStops[(i+1)%laneStops.length]]]
+}));
+
+// One pointer controller for both renderers. Count total travel so slow
+// drags and lifting one finger after a pinch never trigger a selection.
+function bindOrbit(canvas,{rotate,zoom,pick,reset}) {
+  const points=new Map();
+  let moved=false, distance=0;
+  canvas.tabIndex=0;
+  canvas.setAttribute('aria-label','World globe. Arrow keys rotate, plus and minus zoom, Home recenters.');
+  const span=()=>{
+    const [a,b]=points.values();
+    return Math.hypot(a.x-b.x,a.y-b.y);
+  };
+  canvas.onpointerdown=e=>{
+    if(e.button!==0)return;
+    canvas.setPointerCapture(e.pointerId);
+    points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    moved=points.size>1;
+    distance=0;
+    canvas.style.cursor='grabbing';
+  };
+  canvas.onpointermove=e=>{
+    const point=points.get(e.pointerId);
+    if(!point)return;
+    const before=points.size===2?span():0;
+    const dx=e.clientX-point.x,dy=e.clientY-point.y;
+    point.x=e.clientX;
+    point.y=e.clientY;
+    distance+=Math.hypot(dx,dy);
+    if(distance>5)moved=true;
+    if(points.size===1&&moved)rotate(dx,dy);
+    if(before>0)zoom((before-span())/Math.max(140,before));
+  };
+  const release=e=>{
+    const tap=points.has(e.pointerId)&&!moved;
+    points.delete(e.pointerId);
+    if(!points.size)canvas.style.cursor='grab';
+    if(tap&&e.type==='pointerup')pick(e);
+  };
+  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=release;
+  canvas.onwheel=e=>{
+    if(!e.deltaY)return;
+    e.preventDefault();
+    zoom(THREE.MathUtils.clamp(e.deltaY*(e.deltaMode?0.025:0.00075),-.15,.15));
+  };
+  canvas.onkeydown=e=>{
+    const moves={ArrowLeft:[-34,0],ArrowRight:[34,0],ArrowUp:[0,-30],ArrowDown:[0,30]};
+    if(moves[e.key])rotate(...moves[e.key]);
+    else if(e.key==='Home')reset();
+    else if(['+','=','-'].includes(e.key))zoom(e.key==='-' ? .12 : -.12);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+}
+
 function mountFallbackGlobe(container, opts) {
   const canvas = document.createElement('canvas');
-  canvas.style.cssText = 'width:100%;height:100%;display:block;cursor:grab';
-  container.innerHTML = '';
-  container.appendChild(canvas);
+  canvas.style.cssText = 'width:100%;height:100%;display:block;cursor:grab;touch-action:none';
+  container.replaceChildren(canvas);
   const ctx = canvas.getContext('2d');
-  let rot = 0.8, raf = 0, disposed = false, paused = false;
-  let straitStatuses = {}, selectedStrait = opts.selectedStrait || 'malacca';
   const { diffCanvas } = getEarthMapCanvases();
+  const { width: W, height: H } = diffCanvas;
+  const pixels = new Uint32Array(diffCanvas.getContext('2d').getImageData(0,0,W,H).data.buffer);
+  const rad = Math.PI / 180;
+  const colors = {};
+  let selected = opts.selectedStrait || 'malacca', layers = opts.layers || {lanes:true}, contracts = [];
+  let longitude = 0, scale = 1, points = {}, paused = false, raf = 0;
+  let image, offsets, output;
 
-  const draw = () => {
-    if (disposed) return;
-    if (!paused) {
-      const w = container.clientWidth || 400, h = container.clientHeight || 260;
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      ctx.clearRect(0, 0, w, h);
-      const cx = w / 2, cy = h / 2, r = Math.min(w, h) * 0.42;
-
-      ctx.save();
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.clip();
-      const offsetX = ((rot / (Math.PI * 2)) % 1) * (r * 4);
-      ctx.drawImage(diffCanvas, cx - r * 2 - offsetX, cy - r, r * 4, r * 2);
-      ctx.drawImage(diffCanvas, cx + r * 2 - offsetX, cy - r, r * 4, r * 2);
-      ctx.restore();
-
-      ctx.strokeStyle = 'rgba(47,214,181,0.55)';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke();
-
-      for (const [id, [lat, lon]] of Object.entries(STRAIT_LATLON)) {
-        const rad = Math.PI / 180;
-        const x3 = Math.cos(lat * rad) * Math.sin(lon * rad + rot);
-        const y3 = Math.sin(lat * rad);
-        const z3 = Math.cos(lat * rad) * Math.cos(lon * rad + rot);
-        if (z3 < -0.1) continue;
-        const px = cx + x3 * r, py = cy - y3 * r;
-        const col = STATE_STYLE[straitStatuses[id] || 'open']?.color || TEAL;
-        ctx.fillStyle = col;
-        ctx.beginPath(); ctx.arc(px, py, id === selectedStrait ? 6 : 4, 0, Math.PI * 2); ctx.fill();
+  // Cache the inverse projection. Rotation only shifts the texture column.
+  function prepare(size) {
+    image = ctx.createImageData(size,size);
+    output = new Uint32Array(image.data.buffer);
+    offsets = new Int32Array(size*size).fill(-1);
+    for (let row=0; row<size; row++) {
+      const y = 1 - (2*row+1)/size;
+      const v = Math.floor((.5 - Math.asin(y)/Math.PI)*H);
+      for (let col=0; col<size; col++) {
+        const x = (2*col+1)/size - 1;
+        const z2 = 1 - x*x - y*y;
+        if (z2 < 0) continue;
+        const u = Math.floor((.5 + Math.atan2(x,Math.sqrt(z2))/(2*Math.PI))*W);
+        offsets[row*size+col] = v*W+u;
       }
-      rot += 0.004;
     }
-    raf = requestAnimationFrame(draw);
-  };
-  draw();
-  return {
-    updateState(state, sel) {
-      selectedStrait = sel || selectedStrait;
-      if (state?.straits) {
-        for (const [id, st] of Object.entries(state.straits)) straitStatuses[id] = st.status;
+  }
+
+  function draw() {
+    raf = 0;
+    const w = container.clientWidth, h = container.clientHeight;
+    if (paused || !w || !h) return;
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    const cx = w/2, cy = h/2, r = Math.max(1,Math.round(Math.min(w,h)*.42*scale));
+    if (image?.width !== 2*r) prepare(2*r);
+    const shift = Math.round(longitude*W/360);
+    // The 2048-wide source texture wraps at the international date line.
+    for (let i=0; i<offsets.length; i++) {
+      const offset = offsets[i];
+      if (offset >= 0) output[i] = pixels[(offset & ~(W-1)) + ((offset+shift) & (W-1))];
+    }
+    ctx.clearRect(0,0,w,h);
+    ctx.putImageData(image,Math.round(cx-r),Math.round(cy-r));
+    ctx.strokeStyle = '#77d9bd88';
+    ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.stroke();
+
+    points = {};
+    for (const [id,[lat,lon]] of Object.entries({...STRAIT_LATLON,...PORT_LATLON,...BLOC_LATLON})) {
+      const angle = (lon-longitude)*rad;
+      if (Math.cos(angle) < 0) continue;
+      const x = cx + r*Math.cos(lat*rad)*Math.sin(angle), y = cy - r*Math.sin(lat*rad);
+      if (x>0 && x<w && y>0 && y<h) points[id] = [x,y];
+    }
+    function connect(a,b,color) {
+      if (!points[a] || !points[b]) return;
+      ctx.strokeStyle = color;
+      ctx.beginPath(); ctx.moveTo(...points[a]); ctx.lineTo(...points[b]); ctx.stroke();
+    }
+    ctx.setLineDash([4,4]);
+    if (layers.lanes) for(const {id,stops} of corridors) {
+      ctx.beginPath();
+      ctx.strokeStyle=colors[id] || SEA_COLORS.open;
+      let visible=false;
+      for(const [lat,lon] of stops){
+        const angle=(lon-longitude)*rad;
+        if(Math.cos(angle)<0){visible=false;continue}
+        const x=cx+r*Math.cos(lat*rad)*Math.sin(angle),y=cy-r*Math.sin(lat*rad);
+        if(visible)ctx.lineTo(x,y);
+        else ctx.moveTo(x,y);
+        visible=true;
       }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    if (layers.contracts) for (const c of contracts) {
+      connect(c.originId,c.destId,c.coverage === 'ESCORTED' ? BLUE : c.coverage === 'INSURED' ? TEAL : AMBER);
+    }
+    for (const id of laneStops) {
+      if (!points[id]) continue;
+      ctx.fillStyle = colors[id] || SEA_COLORS.open;
+      ctx.beginPath(); ctx.arc(...points[id],id===selected ? 6 : 4,0,Math.PI*2); ctx.fill();
+    }
+    opts.onProject?.(points);
+    if (opts.autoSpin !== false && !matchMedia('(prefers-reduced-motion: reduce)').matches && canvas.style.cursor!=='grabbing') { longitude += .22; invalidate(); }
+  }
+  function invalidate() {
+    if (!paused && !raf) raf = requestAnimationFrame(draw);
+  }
+  function zoom(action) {
+    scale = action === 'reset' ? 1 : THREE.MathUtils.clamp(scale+(action==='in' ? .15 : -.15),.7,1.6);
+    invalidate();
+  }
+  bindOrbit(canvas,{
+    rotate(dx){longitude-=dx*180/(image?.width||300);invalidate();},
+    zoom(delta){scale=THREE.MathUtils.clamp(scale-delta,.7,1.6);invalidate();},
+    reset(){longitude=STRAIT_LATLON[selected][1];zoom('reset');},
+    pick(e){
+      const rect = canvas.getBoundingClientRect();
+      const id = laneStops.find(key => points[key] &&
+        Math.hypot(e.clientX-rect.left-points[key][0],e.clientY-rect.top-points[key][1])<14);
+      if (id) opts.onPickStrait?.(id);
+    }
+  });
+  const observer = new ResizeObserver(invalidate);
+  observer.observe(container);
+  return {
+    updateState(state, sel, statusOf = st => st.status) {
+      selected = sel || selected;
+      contracts = (state?.contracts || []).filter(c=>c.ownerId===state.humanId);
+      for (const [id,st] of Object.entries(state?.straits || {})) colors[id] = SEA_COLORS[statusOf(st)];
+      invalidate();
     },
-    focusStrait(id) { selectedStrait = id; },
-    setLayers() {},
-    setPaused(p) { paused = Boolean(p); },
-    dispose() { disposed = true; cancelAnimationFrame(raf); }
+    focusStrait(id) { selected = id; longitude = STRAIT_LATLON[id][1]; invalidate(); },
+    zoom,
+    setLayers(value) { layers = value; invalidate(); },
+    setPaused(p) { paused = Boolean(p); invalidate(); },
+    dispose() { paused = true; observer.disconnect(); cancelAnimationFrame(raf); canvas.remove(); }
   };
 }
 
@@ -392,6 +534,7 @@ export function mountTacticalGlobe(container, options = {}) {
     compact = false,
     autoSpin = true,
     onPickStrait = null,
+    onProject = null,
     selectedStrait: initialStrait = 'malacca',
     layers: initialLayers = { lanes: true, contracts: true, ports: true }
   } = options;
@@ -417,14 +560,14 @@ export function mountTacticalGlobe(container, options = {}) {
   camera.lookAt(0, 0, 0);
 
   // Three-point PBR lighting (per threejs-lighting) so countries & relief read cleanly from every angle
-  scene.add(new THREE.HemisphereLight(0xdff2ff, 0x183052, 1.45));
-  const keyLight = new THREE.DirectionalLight(0xf6fbff, 2.25);
+  scene.add(new THREE.HemisphereLight(0xfff6e2, 0x26393e, 1.45));
+  const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.25);
   keyLight.position.set(4.2, 3.0, 5.0);
   scene.add(keyLight);
-  const fillLight = new THREE.DirectionalLight(0x70a4ff, 0.75);
+  const fillLight = new THREE.DirectionalLight(0x9cd9ef, 0.75);
   fillLight.position.set(-4.0, 2.5, 3.2);
   scene.add(fillLight);
-  const rimLight = new THREE.DirectionalLight(0x2fd6b5, 1.25);
+  const rimLight = new THREE.DirectionalLight(0xffa367, 1.25);
   rimLight.position.set(-4.5, -1.5, -3.5);
   scene.add(rimLight);
 
@@ -458,7 +601,7 @@ export function mountTacticalGlobe(container, options = {}) {
     emissive: new THREE.Color(0xffffff),
     emissiveIntensity: 0.42,
     bumpMap: bumpTex,
-    bumpScale: 0.022,
+    bumpScale: 0.012,
     roughnessMap: roughTex,
     roughness: 1.0, // multiplied by roughnessMap (green channel)
     metalness: 0.08
@@ -483,7 +626,7 @@ export function mountTacticalGlobe(container, options = {}) {
       varying vec3 vNormal;
       void main() {
         float intensity = pow(0.64 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 2.8);
-        gl_FragColor = vec4(0.22, 0.86, 0.74, 1.0) * intensity * 0.88;
+        gl_FragColor = vec4(0.42, 0.68, 0.75, 1.0) * intensity * 0.54;
       }
     `,
     blending: THREE.AdditiveBlending,
@@ -496,7 +639,7 @@ export function mountTacticalGlobe(container, options = {}) {
 
   // 3. Subtle orbital tracking ring
   const orbitGeo = new THREE.TorusGeometry(1.18, 0.0024, 8, 96);
-  const orbitMat = new THREE.MeshBasicMaterial({ color: 0x5b8cff, transparent: true, opacity: 0.2 });
+  const orbitMat = new THREE.MeshBasicMaterial({ color: 0xcaab80, transparent: true, opacity: 0.2 });
   const orbitRing = new THREE.Mesh(orbitGeo, orbitMat);
   orbitRing.rotation.x = Math.PI * 0.42;
   orbitRing.rotation.y = 0.22;
@@ -570,7 +713,7 @@ export function mountTacticalGlobe(container, options = {}) {
 
     // Floating tactical label positioned cleanly above beacon
     let labelObj = null;
-    if (!compact) {
+    if (!compact && !onProject) {
       labelObj = makeLabelSprite(sd.title.toUpperCase(), TEAL, sd.id === initialStrait);
       const labelPos = latLonToVec3(lat, lon, 1.135);
       labelObj.sprite.position.copy(labelPos);
@@ -608,50 +751,64 @@ export function mountTacticalGlobe(container, options = {}) {
     animatedPackets = [];
   }
 
-  function addArc(targetGroup, ll1, ll2, colorHex, elevate = 0.22, opacity = 0.75, withPacket = true) {
-    const p1 = latLonToVec3(ll1[0], ll1[1], 1.012);
-    const p2 = latLonToVec3(ll2[0], ll2[1], 1.012);
-    const mid = p1.clone().add(p2).multiplyScalar(0.5);
-    const dist = p1.distanceTo(p2);
-    mid.normalize().multiplyScalar(1.04 + Math.min(0.38, dist * elevate));
+  // All freighters share one tapered hull and one deckhouse geometry.
+  // Local +Z points toward the bow, +Y points away from the globe.
+  const hull=new THREE.BoxGeometry(.027,.014,.076,1,1,4);
+  const vertex=hull.attributes.position;
+  for(let i=0;i<vertex.count;i++){
+    if(vertex.getZ(i)>.03)vertex.setX(i,vertex.getX(i)*.18);
+  }
+  hull.computeVertexNormals();
+  const bridge=new THREE.BoxGeometry(.023,.014,.017);
+  const ivory=new THREE.MeshBasicMaterial({color:0xfff3ce});
+  geometries.push(hull,bridge);
+  materials.push(ivory);
+  const basis=new THREE.Matrix4(),up=new THREE.Vector3(),side=new THREE.Vector3(),forward=new THREE.Vector3();
 
-    const curve = new THREE.QuadraticBezierCurve3(p1, mid, p2);
-    const pts = curve.getPoints(36);
-    const geo = new THREE.BufferGeometry().setFromPoints(pts);
-    const mat = new THREE.LineBasicMaterial({ color: new THREE.Color(colorHex), transparent: true, opacity });
-    targetGroup.add(new THREE.Line(geo, mat));
-    arcResources.push(geo, mat);
-
-    if (withPacket) {
-      const pGeo = new THREE.SphereGeometry(0.015, 8, 8);
-      const pMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(colorHex) });
-      const packet = new THREE.Mesh(pGeo, pMat);
-      targetGroup.add(packet);
-      arcResources.push(pGeo, pMat);
-      animatedPackets.push({ mesh: packet, curve, t: Math.random(), speed: 0.16 + Math.random() * 0.12 });
+  function addArc(targetGroup, stops, colorHex, elevate, opacity) {
+    const pts=[];
+    for(let i=1;i<stops.length;i++){
+      const a=latLonToVec3(...stops[i-1]),b=latLonToVec3(...stops[i]);
+      const angle=a.angleTo(b);
+      if(angle<.00001)continue;
+      const axis=a.clone().cross(b).normalize();
+      const count=Math.ceil(angle*32);
+      for(let j=0;j<count;j++){
+        const t=j/count;
+        pts.push(a.clone().applyAxisAngle(axis,angle*t)
+          .multiplyScalar(1.014+Math.sin(Math.PI*t)*elevate*Math.min(1,angle)));
+      }
     }
+    if(!pts.length)return;
+    pts.push(latLonToVec3(...stops.at(-1),1.014));
+    const curve=new THREE.CatmullRomCurve3(pts);
+    const geo=new THREE.BufferGeometry().setFromPoints(pts);
+    const mat=new THREE.LineBasicMaterial({color:colorHex,transparent:true,opacity});
+    targetGroup.add(new THREE.Line(geo,mat));
+    const paint=new THREE.MeshBasicMaterial({color:colorHex});
+    const mesh=new THREE.Mesh(hull,paint);
+    const cabin=new THREE.Mesh(bridge,ivory);
+    cabin.position.set(0,.012,-.019);
+    mesh.add(cabin);
+    targetGroup.add(mesh);
+    arcResources.push(geo,mat,paint);
+    animatedPackets.push({mesh,curve,t:(.23+animatedPackets.length*.37)%1,speed:.095/curve.getLength()});
   }
 
-  const baselinePairs = [
-    ['BAL', 'ROT'], ['ROT', 'PSA'], ['PSA', 'FUJ'], ['FUJ', 'SIN'], ['SIN', 'KAO'], ['KAO', 'BAL']
-  ];
+  let arcKey;
   function rebuildArcs(state) {
+    const signature=JSON.stringify([laneStops.map(id=>beaconsById[id].statusHex),
+      state?.contracts?.filter(c=>c.ownerId===state.humanId).map(c=>[c.originId,c.destId,c.coverage])]);
+    if(signature===arcKey)return;
+    arcKey=signature;
     clearArcs();
-    for (const [a, b] of baselinePairs) {
-      addArc(lanesGroup, PORT_LATLON[a], PORT_LATLON[b], '#2FD6B5', 0.14, 0.34, false);
-    }
-    const contracts = (state?.contracts || []).slice(0, 12);
-    if (contracts.length) {
-      for (const c of contracts) {
-        const ll1 = PORT_LATLON[c.originId], ll2 = PORT_LATLON[c.destId];
-        if (!ll1 || !ll2) continue;
-        const isOwn = c.ownerId === state.humanId;
-        addArc(routesGroup, ll1, ll2, isOwn ? '#2FD6B5' : '#FFB627', 0.24, isOwn ? 0.92 : 0.55, true);
-      }
-    } else {
-      addArc(routesGroup, PORT_LATLON.SIN, PORT_LATLON.ROT, '#2FD6B5', 0.24, 0.65, true);
-      addArc(routesGroup, PORT_LATLON.FUJ, PORT_LATLON.KAO, '#FFB627', 0.22, 0.65, true);
-      addArc(routesGroup, PORT_LATLON.BAL, PORT_LATLON.ROT, '#5B8CFF', 0.22, 0.65, true);
+    for(const {id,stops} of corridors)addArc(lanesGroup,stops,beaconsById[id].statusHex,.012,.75);
+    for (const c of state?.contracts || []) {
+      if (c.ownerId !== state.humanId) continue;
+      const start = PORT_LATLON[c.originId], end = PORT_LATLON[c.destId];
+      if (!start || !end) continue;
+      const color = c.coverage === 'ESCORTED' ? BLUE : c.coverage === 'INSURED' ? TEAL : AMBER;
+      addArc(routesGroup, [start,end], color, 0.21, 0.95);
     }
     applyLayers();
   }
@@ -659,7 +816,7 @@ export function mountTacticalGlobe(container, options = {}) {
   function applyLayers() {
     lanesGroup.visible = activeLayers.lanes !== false;
     routesGroup.visible = activeLayers.contracts !== false;
-    labelGroup.visible = activeLayers.ports !== false;
+
   }
   rebuildArcs(null);
 
@@ -667,7 +824,9 @@ export function mountTacticalGlobe(container, options = {}) {
   const initRot = latLonToRotation(...(STRAIT_LATLON[initialStrait] || STRAIT_LATLON.malacca));
   let curRotY = initRot.rotY, curRotX = initRot.rotX;
   let targetRotY = initRot.rotY, targetRotX = initRot.rotX;
-  let dragging = false, moved = false, lastX = 0, lastY = 0, idleTimer = 0;
+  let idleTimer = 0, focused = initialStrait;
+  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  let projectionDirty = true;
   let userZoomScale = 1.0, baseCameraZ = 4.2, paused = false;
 
   globeGroup.rotation.set(curRotX, curRotY, 0);
@@ -675,48 +834,35 @@ export function mountTacticalGlobe(container, options = {}) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
 
-  const onPointerDown = (e) => {
-    dragging = true; moved = false; lastX = e.clientX; lastY = e.clientY;
-    renderer.domElement.style.cursor = 'grabbing';
-    renderer.domElement.setPointerCapture?.(e.pointerId);
-  };
-  const onPointerMove = (e) => {
-    if (!dragging) return;
-    const dx = e.clientX - lastX, dy = e.clientY - lastY;
-    if (Math.abs(dx) + Math.abs(dy) > 3) moved = true;
-    lastX = e.clientX; lastY = e.clientY;
-    targetRotY += dx * 0.008;
-    targetRotX = Math.max(-0.95, Math.min(0.95, targetRotX + dy * 0.006));
-    idleTimer = 4.5;
-  };
-  const onPointerUp = (e) => {
-    if (!dragging) return;
-    dragging = false;
-    renderer.domElement.style.cursor = 'grab';
-    if (!moved && onPickStrait) {
+  bindOrbit(renderer.domElement,{
+    rotate(dx,dy){
+      targetRotY+=dx*.008;
+      targetRotX=THREE.MathUtils.clamp(targetRotX+dy*.006,-1.3,1.3);
+      idleTimer=4.5;
+    },
+    zoom(delta){
+      userZoomScale=THREE.MathUtils.clamp(userZoomScale+delta,.48,1.25);
+      camera.position.z=baseCameraZ*userZoomScale;
+      projectionDirty=true;
+    },
+    reset(){userZoomScale=1;resize();focusStrait(focused);},
+    pick(e){
+      if(!onPickStrait)return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(beaconMeshes, false);
+      const hits = raycaster.intersectObjects(beaconMeshes, false).filter(({object}) => {
+        const b = beaconsById[object.userData.straitId];
+        return object.visible && b.localNormal.clone().applyQuaternion(globeGroup.quaternion).dot(camera.position)>1;
+      });
       if (hits.length > 0 && hits[0].object.userData.straitId) {
         const sid = hits[0].object.userData.straitId;
         focusStrait(sid);
         onPickStrait(sid);
       }
     }
-  };
-  const onWheel = (e) => {
-    if (compact) return;
-    e.preventDefault();
-    userZoomScale = Math.max(0.68, Math.min(1.25, userZoomScale + e.deltaY * 0.0005));
-    camera.position.z = baseCameraZ * userZoomScale;
-  };
-
-  renderer.domElement.addEventListener('pointerdown', onPointerDown);
-  window.addEventListener('pointermove', onPointerMove);
-  window.addEventListener('pointerup', onPointerUp);
-  renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+  });
 
   // Fit entire globe + halo + orbital ring inside container without clipping top/bottom/sides
   function resize() {
@@ -728,11 +874,12 @@ export function mountTacticalGlobe(container, options = {}) {
     camera.updateProjectionMatrix();
 
     const vFovRad = THREE.MathUtils.degToRad(camera.fov);
-    const boundingRadius = compact ? 1.2 : 1.28;
+    const boundingRadius = compact ? 1.2 : 1.19;
     const distH = boundingRadius / Math.sin(vFovRad / 2);
     const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
     const distW = boundingRadius / Math.sin(Math.min(Math.PI * 0.48, hFovRad / 2));
     baseCameraZ = Math.max(distH, distW);
+    projectionDirty = true;
     camera.position.z = baseCameraZ * userZoomScale;
     renderer.setSize(w, h, false);
   }
@@ -748,6 +895,8 @@ export function mountTacticalGlobe(container, options = {}) {
 
   function focusStrait(straitId) {
     const ll = STRAIT_LATLON[straitId];
+    focused=straitId;
+    projectionDirty=true;
     if (!ll) return;
     const target = latLonToRotation(ll[0], ll[1]);
     const diff = Math.atan2(Math.sin(target.rotY - targetRotY), Math.cos(target.rotY - targetRotY));
@@ -761,12 +910,13 @@ export function mountTacticalGlobe(container, options = {}) {
     }
   }
 
-  function updateState(state, selectedStrait) {
+  function updateState(state, selectedStrait, statusOf = st => st.status) {
+    projectionDirty = true;
     if (state?.straits) {
       for (const [id, st] of Object.entries(state.straits)) {
         const b = beaconsById[id];
         if (!b) continue;
-        const hex = STATE_STYLE[st.status]?.color || TEAL;
+        const hex = SEA_COLORS[statusOf(st)] || TEAL;
         b.statusHex = hex;
         b.trade = st.trade;
         b.coreMat.color.set(hex);
@@ -779,6 +929,24 @@ export function mountTacticalGlobe(container, options = {}) {
     rebuildArcs(state);
   }
 
+  const anchors = Object.entries({...STRAIT_LATLON,...PORT_LATLON,...BLOC_LATLON})
+    .map(([id,ll]) => [id, latLonToVec3(...ll,1.01)]);
+
+  function projectAnchors() {
+    const points = {};
+    const w = container.clientWidth, h = container.clientHeight;
+    camera.updateMatrixWorld();
+    for (const [id,anchor] of anchors) {
+      tmpVec.copy(anchor).applyQuaternion(globeGroup.quaternion);
+      if (tmpVec.dot(camera.position) < 1) continue;
+      tmpVec.project(camera);
+      if (Math.abs(tmpVec.x)>0.99 || Math.abs(tmpVec.y)>0.94) continue;
+      points[id] = [(1+tmpVec.x)*w/2,(1-tmpVec.y)*h/2];
+    }
+    onProject(points);
+    projectionDirty = false;
+  }
+
   const timer = new THREE.Timer();
   timer.connect(document);
   const tmpVec = new THREE.Vector3();
@@ -788,18 +956,22 @@ export function mountTacticalGlobe(container, options = {}) {
     timer.update();
     if (paused || !container.clientWidth || !container.clientHeight) return;
     const dt = Math.min(0.05, timer.getDelta());
-    const elapsed = timer.getElapsed();
+    const elapsed = reduceMotion.matches ? 0 : timer.getElapsed();
+    if(reduceMotion.matches && !projectionDirty)return;
 
     if (idleTimer > 0) idleTimer -= dt;
-    if (autoSpin && !dragging && idleTimer <= 0) {
+    if (autoSpin && !reduceMotion.matches && renderer.domElement.style.cursor!=='grabbing' && idleTimer <= 0) {
       targetRotY += dt * (compact ? 0.2 : 0.08);
     }
 
-    const damp = 1 - Math.exp(-7 * dt);
+    const damp = reduceMotion.matches ? 1 : 1 - Math.exp(-8 * dt);
+    if (Math.abs(targetRotY-curRotY)+Math.abs(targetRotX-curRotX)>0.0001) projectionDirty = true;
     curRotY += (targetRotY - curRotY) * damp;
     curRotX += (targetRotX - curRotX) * damp;
     globeGroup.rotation.set(curRotX, curRotY, 0);
     globeGroup.updateMatrixWorld();
+    if (onProject && projectionDirty) projectAnchors();
+    else projectionDirty=false;
     orbitRing.rotation.z += dt * 0.06;
     stars.rotation.y += dt * 0.01;
 
@@ -827,8 +999,14 @@ export function mountTacticalGlobe(container, options = {}) {
     }
 
     for (const pkt of animatedPackets) {
-      pkt.t = (pkt.t + dt * pkt.speed) % 1;
-      pkt.curve.getPoint(pkt.t, pkt.mesh.position);
+      if(!pkt.mesh.parent.visible)continue;
+      if(!reduceMotion.matches)pkt.t=(pkt.t+dt*pkt.speed)%1;
+      pkt.curve.getPointAt(pkt.t,pkt.mesh.position);
+      up.copy(pkt.mesh.position).normalize();
+      pkt.curve.getTangentAt(pkt.t,forward);
+      side.crossVectors(up,forward).normalize();
+      up.crossVectors(forward,side);
+      pkt.mesh.quaternion.setFromRotationMatrix(basis.makeBasis(side,up,forward));
     }
 
     renderer.render(scene, camera);
@@ -836,12 +1014,18 @@ export function mountTacticalGlobe(container, options = {}) {
 
   return {
     focusStrait,
+    zoom(action) {
+      userZoomScale = action === 'reset' ? 1 :
+        THREE.MathUtils.clamp(userZoomScale + (action === 'in' ? -0.12 : 0.12),0.48,1.25);
+      resize();
+    },
     updateState,
     setLayers(layers) {
       activeLayers = { ...activeLayers, ...layers };
       applyLayers();
     },
     setPaused(p) {
+      if(paused===Boolean(p))return;
       paused = Boolean(p);
       if (!paused) resize();
     },
@@ -849,10 +1033,6 @@ export function mountTacticalGlobe(container, options = {}) {
       renderer.setAnimationLoop(null);
       timer.disconnect();
       ro?.disconnect();
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
-      window.removeEventListener('pointermove', onPointerMove);
-      window.removeEventListener('pointerup', onPointerUp);
-      renderer.domElement.removeEventListener('wheel', onWheel);
       clearArcs();
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

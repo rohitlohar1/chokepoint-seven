@@ -1,8 +1,17 @@
+import { colors, crest } from './ui/identity.js';
+import './ui/dropdown.js';
+import { createFieldGuide } from './ui/first-turn.js';
+import { createCinema, handoverView } from './ui/cinema.js';
 import './styles/resolution.css';
 import './styles/relay.css';
 import './styles/social.css';
 import './styles/phase1.css';
 import './styles/command-deck.css';
+import './styles/strategy.css';
+import './styles/assembly.css';
+import './styles/atlas.css';
+import { SEA_COLORS, layoutPins, syncChart } from './ui/atlas.js';
+import { operationsNav, turnBar, updateDesk, setDeskView, nextDecision } from './ui/strategy-desk.js';
 import {RoomHub, playerName, friendStandings, turnStandingsView} from './ui/room-hub.js';
 import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
 import {
@@ -13,7 +22,7 @@ import { renderCongressPane, renderDoctrineSpecialistsPane } from './ui/phase2-p
 import { renderCampaignPane, renderDebriefChronicle } from './ui/phase3-panels.js';
 import { mountTacticalGlobe } from './ui/globe3d.js';
 import {
-  renderTutorialModal, renderLiveCoachBar, hasSeenTutorial, markTutorialSeen,
+  renderTutorialModal, renderLiveCoachBar, markTutorialSeen,
   disposeTutorialGlobe, getTourKeyForContext, getSectionSteps
 } from './ui/tutorial.js';
 import { createStorage, MAX_SAVE_BYTES } from "./game/storage.js";
@@ -21,8 +30,8 @@ import { RelayClient } from "./net/relay.js";
 import {
   MAP_SVG_URI, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, STRAITS_DEF, STRAIT_MAP,
   ORDERS_DEF, ORDER_MAP, COMBOS_DEF, STATE_STYLE, DEFCON_META, CRISIS_DECK, BLACK_SWANS,
-  AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SYNERGIES, SUMMIT_DEFS,
-  CAMPAIGN_PRESETS_DEF, SCENARIOS_DEF, SCENARIO_MAP, getSummitTurns, getSummitDef, COVERT_OP_MAP,
+  AI_CONFIG, CABLE_TWISTS, CAUSAL_RULES, SUMMIT_DEFS,
+  SCENARIO_MAP, getSummitTurns, getSummitDef, COVERT_OP_MAP,
   PORTS_DEF, TREATY_TYPE_MAP, CONGRESS_RESOLUTION_MAP, SPECIALIST_MAP,
   TEAL, RED, BLUE, AMBER, VIOLET, BONE, exportRules, applyExternalData
 } from "./game/data.js";
@@ -44,6 +53,16 @@ const Sound = (() => {
     } catch {}
   }
   return {
+    cue(name) {
+      if(muted)return;
+      const notes={
+        harbor:[[73,1.7,0],[110,1.5,90],[147,1.25,140]],
+        line:[[440,.36,0],[480,.36,0],[440,.36,380],[480,.36,380]],
+        wire:[[262,.32,0],[392,.35,150],[523,.6,290]],
+        stamp:[[96,.12,0],[55,.2,35]]
+      };
+      for(const [hz,length,delay] of notes[name])setTimeout(()=>tone(hz,length,'triangle',.045),delay);
+    },
     click: () => tone(520, 0.045, 'triangle', 0.028),
     fusion: () => { tone(523, 0.08, 'sine', 0.04); setTimeout(() => tone(659, 0.09, 'sine', 0.04), 55); setTimeout(() => tone(784, 0.13, 'sine', 0.04), 110); },
     confirm: () => { tone(440, 0.065, 'sine', 0.035); setTimeout(() => tone(660, 0.09, 'sine', 0.035), 55); },
@@ -79,10 +98,10 @@ const UI = {
   stagedPortProject: null,
   draftTreaty: { partnerId: 'EUF', type: 'PASSAGE', compensation: 3, stance: 'AYE' },
   stagedTreaty: null,
-  treatyResponses: {},
+  treatyResponses: {}, treatyPanel: null,
   draftCongress: { type: 'DEMILITARIZED_LANE', targetId: 'hormuz' },
   stagedCongressProposal: null,
-  congressVote: 'AYE',
+  congressVote: 'AYE', ballotReviewed:false,
   stagedDoctrinePick: null,
   stagedAuthorityAction: null,
   stagedMegaprojectAction: null,
@@ -98,8 +117,7 @@ const UI = {
   stagedLegacyAction: null,
   stagedCovertAction: null,
   covertTargetId: 'EAR',
-  lobbyInspectorTab: 'DOSSIER',
-  mapViewMode: '2D',
+  mapViewMode: '3D',
   slipTab: 'CABINET',
   campaignSubTab: 'TECH_SUPPLY',
   debriefTab: 'REPLAY',
@@ -123,9 +141,11 @@ function resetPhase1Drafts(state) {
   UI.draftTreaty = { partnerId, type: 'PASSAGE', compensation: 3, stance: 'AYE' };
   UI.stagedTreaty = null;
   UI.treatyResponses = {};
+  UI.treatyPanel = null;
   UI.draftCongress = { type: 'DEMILITARIZED_LANE', targetId: me?.homeId || 'hormuz' };
   UI.stagedCongressProposal = null;
   UI.congressVote = 'AYE';
+  UI.ballotReviewed = false;
   UI.stagedDoctrinePick = null;
   UI.stagedAuthorityAction = null;
   UI.stagedMegaprojectAction = null;
@@ -141,13 +161,17 @@ function resetPhase1Drafts(state) {
 }
 
 const $ = (id) => document.getElementById(id);
-let MOUNTED_SCREEN = '', RADAR_CUR = [...BLOCS_DEF[6].radar], RADAR_RAF = null, TOAST_T = null;
-let lobbyGlobe = null, tableGlobe = null;
+let MOUNTED_SCREEN = '', TOAST_T = null;
+let tableGlobe = null;
+let chartObserver, focusedSea;
 function disposeScreenGlobes() {
-  if (lobbyGlobe) { lobbyGlobe.dispose(); lobbyGlobe = null; }
+  chartObserver?.disconnect();
+  chartObserver = focusedSea = null;
   if (tableGlobe) { tableGlobe.dispose(); tableGlobe = null; }
 }
 
+const fieldGuide=createFieldGuide(UI,patchTableScreen);
+const cinema=createCinema(UI,Sound,render,disposeScreenGlobes);
 let relay=null, relayRoomMarkup='';
 let relayToastQueue=[],relayToastTimer=null;
 function queueRelayToast(message) {
@@ -277,13 +301,20 @@ function syncRelayControls() {
   const header=$('app').querySelector('header');if(!header)return;
   let status=$('relay-status');if(!status){status=document.createElement('div');status.id='relay-status';status.className='relay-match-status mono';status.setAttribute('role','status');header.insertAdjacentElement('afterend',status);}
   const waiting=(room?.players||[]).filter(p=>!p.submitted).map(playerName);
-  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.phase==='VOTE'?'SUMMIT':'TURN '+(room?.currentTurn||1)} · ${room?.players.filter(p=>p.submitted).length||0} / ${room?.players.length||0} LOCKED${room?.status==='ACTIVE'&&waiting.length?' · WAITING ON '+escapeHTML(waiting.join(', ')):''}</span><button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>`;
-  if(status.innerHTML!==markup)status.innerHTML=markup;
+  const reporting=UI.state.phase==='RESOLUTION';
+  const stage=room?.phase==='VOTE'?'SUMMIT':(reporting?'NEXT TURN ':'TURN ')+(room?.currentTurn||1);
+  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.status==='COMPLETE'?'MATCH COMPLETE':stage+' · '+(room?.players.filter(p=>p.submitted).length||0)+' / '+(room?.players.length||0)+' LOCKED'}${room?.status==='ACTIVE'&&waiting.length?' · WAITING ON '+escapeHTML(waiting.join(', ')):''}</span><button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>`;
+  if(status.dataset.markup!==markup){
+    status.innerHTML=markup;
+    status.dataset.markup=markup;
+  }
+  const edit=document.querySelector('.film.review [data-scene="orders"]');
+  if(edit)edit.disabled=pending;
   roomHub.refreshTriggers();
 }
 function handover(id,stage) {
   UI.handover={id,stage};UI.state=null;MOUNTED_SCREEN='HANDOVER';
-  $('app').innerHTML=`<main style="max-width:640px;margin:100px auto;padding:32px;background:#0C111F"><h1>Pass to ${escapeHTML(BLOC_MAP[id].name)}</h1><p>The previous chair's orders are sealed.</p><button data-act="accept-handover" class="cta-btn">TAKE THE CHAIR</button></main>`;
+  $('app').innerHTML=handoverView(BLOC_MAP[id],UI.matchState.turn,stage);
 }
 function localSubmit(plan,phase='ORDERS') {
   UI.matchSubmissions[UI.localNationId]=plan;
@@ -293,26 +324,10 @@ function localSubmit(plan,phase='ORDERS') {
   UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);UI.resTierIdx=0;UI.resTab='BRIEFING';Storage.save(UI.matchState);if(phase==='VOTE'){handover(UI.matchState.humanIds[0],'ORDERS');return;}render();
 }
 function restoreSave(saved) {
+  UI.pickedOrders=[];UI.redPhonePick=null;UI.ult=false;UI.cableOptKey='B';UI.resTierIdx=0;
   Storage.applyRules(saved.rules);UI.state=saved.state;UI.mode=UI.state.mode;UI.matchSubmissions={};
   if(UI.mode==='HOTSEAT'){UI.matchState=saved.state;setPlayerView(saved.state.humanIds[0]);}
   UI.selectedStrait=UI.state.blocs[UI.state.humanId].homeId;UI.selectedRival=UI.state.humanId==='EAR'?'NAU':'EAR';resetPhase1Drafts(UI.state);MOUNTED_SCREEN='';render();
-}
-
-const radarPts = (vals) => vals.map((v, k) => {
-  const a = (Math.PI / 3) * k - Math.PI / 2;
-  return Math.round(160 + Math.cos(a) * v * 9) + ',' + Math.round(125 + Math.sin(a) * v * 9);
-}).join(' ');
-
-function morphLobbyRadar(target) {
-  if (RADAR_RAF) cancelAnimationFrame(RADAR_RAF);
-  const start = [...RADAR_CUR], t0 = performance.now();
-  const step = (now) => {
-    const p = Math.min(1, (now - t0) / 220), e = 1 - Math.pow(1 - p, 3);
-    RADAR_CUR = start.map((s, i) => s + (target[i] - s) * e);
-    const el = $('select-radar-poly'); if (el) el.setAttribute('points', radarPts(RADAR_CUR));
-    if (p < 1) RADAR_RAF = requestAnimationFrame(step);
-  };
-  RADAR_RAF = requestAnimationFrame(step);
 }
 
 function showToast(msg) {
@@ -365,387 +380,6 @@ function transitionScreen(mountFn, patchFn) {
 }
 
 // =========================================================================
-// 4A. SCREEN 01A · SELECT BLOC (ZERO-SCROLL COMMAND LOBBY + LIVE 3D GLOBE)
-// =========================================================================
-function mountSelectShell() {
-  const levels = [['Standard', TEAL], ['Hardcore', AMBER], ['Chaos', RED]];
-  $('app').innerHTML = `
-    <div class="deck-screen lobby-shell">
-      <main class="lobby-main">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;flex:none">
-          <div style="display:flex;align-items:center;gap:12px">
-            <span aria-hidden="true" style="width:18px;height:18px;background:conic-gradient(#FF5436 25%,#FFB627 0 50%,#2FD6B5 0 75%,#5B8CFF 0);transform:rotate(45deg)"></span>
-            <span style="font-weight:900;font-stretch:122%;font-size:16px;letter-spacing:0.12em">CHOKEPOINT</span>
-            <span id="lobby-turns-meta" class="mono" style="font-size:10.5px;font-weight:500;color:#9AA3B8">${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <button data-act="open-tutorial" class="mono pill-btn" style="padding:5px 11px;border:1px solid #2FD6B5;color:#2FD6B5;background:rgba(47,214,181,0.08);font-size:10px;font-weight:700;letter-spacing:0.08em">★ INTERACTIVE TUTORIAL</button>
-            <div class="mono" style="display:inline-flex;border:1px solid #27304A;background:#0C111F;font-size:10px;font-weight:600">
-              ${['SOLO','HOTSEAT','RELAY'].map(m => `<button class="pill-btn" data-mode="${m}" style="padding:5px 10px">${m}</button>`).join('')}
-            </div>
-          </div>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex:none">
-          <h1 style="margin:0;font-size:clamp(28px,3.2vw,40px);line-height:0.96;font-weight:900;font-stretch:122%;letter-spacing:-0.01em">Raise your <span style="color:#2FD6B5">colours.</span></h1>
-          <p id="mode-note" style="color:#9AA3B8;margin:0;font-size:12px;text-align:right"></p>
-        </div>
-
-        <div id="relay-bar" class="ult-drawer closed" style="flex:none">
-          <div>
-            <div class="mono" style="padding:8px 12px;border:1px solid #2FD6B5;background:#0C111F;font-size:10.5px;display:flex;flex-wrap:wrap;align-items:center;gap:10px;justify-content:space-between">
-              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                <div class="relay-name-field"><label for="relay-name">YOUR NAME</label><input id="relay-name" value="${escapeHTML(UI.displayName)}" minlength="2" maxlength="48" autocomplete="nickname" placeholder="e.g. Rohit" /></div>
-                <span style="color:#2FD6B5;font-weight:600">ROOM</span>
-                <input id="relay-room" aria-label="Relay room code" value="${escapeHTML(UI.roomCode)}" class="mono" style="width:136px;height:30px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:11px" />
-                <button data-act="new-relay-code" class="relay-new-code mono">NEW ↻</button>
-                <select id="relay-cadence" aria-label="Turn timer" class="mono" style="height:30px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 8px;font-size:10.5px">
-                  <option value="MANUAL">NO TIMER</option><option value="2M" ${UI.cadence === '2M' ? 'selected' : ''}>2 MIN</option>
-                  <option value="1H" ${UI.cadence === '1H' ? 'selected' : ''}>1 HR</option>
-                  <option value="24H" ${UI.cadence === '24H' ? 'selected' : ''}>24 HR</option>
-                </select>
-              </div>
-              <button data-act="copy-relay" style="padding:5px 10px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10px">COPY INVITE</button>
-            </div>
-          </div>
-        </div>
-
-        <div class="lobby-grid">
-          ${BLOCS_DEF.map((b, n) => `
-            <button data-pick-bloc="${n}" aria-pressed="false" class="bloc-tile lobby-tile tilt-3d" style="background:#0C111F;color:#F2EFE6;border:1px solid #27304A">
-              <span aria-hidden="true" style="height:34%;min-height:36px;max-height:54px;width:100%;background:${b.flag};flex-shrink:0"></span>
-              <span style="flex:1;display:flex;flex-direction:column;gap:3px;padding:8px 11px;width:100%;min-height:0">
-                <span class="mono" style="font-size:9.5px;font-weight:500;letter-spacing:0.1em;opacity:0.72">${b.home}</span>
-                <span style="font-size:14.5px;font-weight:800;line-height:1.12">${b.name}</span>
-                <span class="mono" style="margin-top:auto;font-size:10px;font-weight:600;opacity:0.9">${b.passive}</span>
-              </span>
-            </button>`).join('')}
-        </div>
-      </main>
-
-      <aside aria-label="Selected bloc" class="lobby-aside">
-        <div class="lobby-globe-wrap">
-          <div id="lobby-globe-host" class="globe-stage"></div>
-          <div id="sel-flag" aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:6px;z-index:4"></div>
-          <div style="position:absolute;left:14px;bottom:8px;right:14px;z-index:4;pointer-events:none;display:flex;justify-content:space-between;align-items:flex-end;gap:8px">
-            <div>
-              <span id="sel-home" class="mono" style="font-size:9.5px;font-weight:600;color:#2FD6B5;letter-spacing:0.12em;display:block;text-shadow:0 1px 6px #000"></span>
-              <h2 id="sel-name" style="margin:2px 0 0;font-size:22px;font-weight:900;font-stretch:112%;line-height:1;text-shadow:0 2px 10px #000"></h2>
-            </div>
-            <span class="mono" style="font-size:9px;color:#9AA3B8;background:rgba(7,10,18,0.75);padding:2px 6px;border:1px solid #27304A">3D GLOBE</span>
-          </div>
-        </div>
-
-        <div class="lobby-aside-body">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
-            <div class="seg-tabs mono" role="tablist" aria-label="Bloc inspector sections" style="width:100%">
-              <button data-lobby-tab="DOSSIER" role="tab" aria-selected="true" class="seg-tab" style="flex:1;text-align:center">BLOC DOSSIER</button>
-              <button data-lobby-tab="SETUP" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">MATCH SETUP</button>
-            </div>
-          </div>
-
-          <div id="lobby-pane-DOSSIER" class="deck-pane-enter" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden">
-            <div style="border-left:5px solid #FFB627;background:#151C30;padding:8px 12px;display:flex;flex-direction:column;gap:2px;flex:none">
-              <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FFB627">SIGNATURE PASSIVE</span>
-              <span id="sel-passive" style="font-size:15px;font-weight:900"></span>
-              <span id="sel-text" style="font-size:11.5px;line-height:1.35;color:#C3CADB"></span>
-            </div>
-            <div class="p1-mandate-box" style="padding:8px 11px;gap:3px;flex:none">
-              <div class="p1-mandate-head">
-                <span class="mono p1-mandate-kicker">NATIONAL MANDATE</span>
-                <span id="sel-mandate-title" class="p1-mandate-title" style="font-size:12px"></span>
-              </div>
-              <span id="sel-mandate-adv" class="p1-mandate-adv" style="font-size:11px"></span>
-              <span id="sel-mandate-draw" class="p1-mandate-draw" style="font-size:11px"></span>
-            </div>
-            <svg viewBox="0 0 320 250" role="img" aria-label="Starting capability radar" style="flex:1;min-height:0;width:100%;max-height:178px;align-self:center">
-              <polygon points="160,35 238,80 238,170 160,215 82,170 82,80" fill="none" stroke="#2C3652"></polygon>
-              <polygon points="160,80 199,102.5 199,147.5 160,170 121,147.5 121,102.5" fill="none" stroke="#212A42"></polygon>
-              <path d="M160 125V35M160 125L238 80M160 125L238 170M160 125V215M160 125L82 170M160 125L82 80" stroke="#212A42"></path>
-              <polygon id="select-radar-poly" points="${radarPts(RADAR_CUR)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
-              <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="11" text-anchor="middle">
-                <text x="160" y="22">ECONOMY</text><text x="276" y="78">MILITARY</text><text x="268" y="186">INTEL</text>
-                <text x="160" y="238">INFLUENCE</text><text x="48" y="186">STABILITY</text><text x="48" y="78">REACH</text>
-              </g>
-            </svg>
-          </div>
-
-          <div id="lobby-pane-SETUP" class="deck-pane-enter" style="flex:1;min-height:0;display:none;flex-direction:column;gap:10px;overflow:hidden">
-            <div style="display:flex;flex-direction:column;gap:5px">
-              <span class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">OPPOSITION</span>
-              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
-                ${levels.map(([v, c]) => `<button class="pill-btn mono" data-diff="${v}" data-color="${c}" style="height:36px;text-align:center;border:1px solid ${c};font-size:11.5px;font-weight:600">${v}</button>`).join('')}
-              </div>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:5px">
-              <span class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">CAMPAIGN LENGTH &amp; SCENARIO</span>
-              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px">
-                ${CAMPAIGN_PRESETS_DEF.map(p => `<button class="pill-btn mono" data-campaign-turns="${p.maxTurns}" style="height:34px;text-align:center;border:1px solid #35405C;font-size:10.5px;font-weight:600">${p.maxTurns} TURNS</button>`).join('')}
-              </div>
-              <select id="lobby-scenario" class="p1-select" aria-label="Scenario preset">
-                ${SCENARIOS_DEF.map(sc => `<option value="${sc.id}" ${UI.scenarioId === sc.id ? 'selected' : ''}>${sc.name}${sc.seed ? ` (Seed ${sc.seed})` : ''}</option>`).join('')}
-              </select>
-              <span id="lobby-scenario-note" style="font-size:11px;color:#9AA3B8;line-height:1.35"></span>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:5px">
-              <div style="display:flex;align-items:center;gap:6px">
-                <label for="input-seed" class="mono" style="font-size:10px;font-weight:600;color:#9AA3B8;letter-spacing:0.12em">SEED</label>
-                <input id="input-seed" type="text" value="${UI.seedInput}" class="mono" style="flex:1;min-width:0;height:36px;background:#070A12;color:#F2EFE6;border:1px solid #35405C;padding:0 10px;font-size:13px" />
-                <button data-act="rand-seed" title="Randomize seed" class="mono" style="height:36px;padding:0 10px;background:#151C30;border:1px solid #35405C;color:#2FD6B5;font-size:13px;font-weight:600">↻</button>
-              </div>
-              <p style="margin:0;font-size:10.5px;line-height:1.35;color:#9AA3B8">Locks your deterministic ${CRISIS_DECK.length}-crisis deck, Black Swans &amp; causal echoes.</p>
-            </div>
-          </div>
-
-          <div style="margin-top:auto;display:flex;flex-direction:column;gap:4px;flex:none;padding-top:6px;border-top:1px solid #1E263A">
-            <button data-act="go-cabinet" class="cta-btn" style="height:48px;background:#2FD6B5;color:#070A12"><span>ASSEMBLE CABINET</span><span aria-hidden="true">→</span></button>
-            <div class="mono" style="display:flex;flex-wrap:wrap;gap:12px;font-size:10px;color:#9AA3B8;justify-content:space-between">
-              ${UI.savedMeta ? `<button data-act="resume" style="min-height:28px;text-decoration:underline;color:#2FD6B5">Resume T${UI.savedMeta.turn}</button>` : ''}
-              <button data-act="import" style="min-height:28px;text-decoration:underline">Import .json.gz</button>
-              <button data-act="load-data-json" style="min-height:28px;text-decoration:underline;color:#FFB627">Load data.json</button>
-              <input id="file-data-json" type="file" accept=".json" style="display:none" />
-              <input id="file-import-lobby" type="file" accept=".gz,.json" style="display:none" />
-            </div>
-          </div>
-        </div>
-      </aside>
-    </div>`;
-
-  const globeHost = $('lobby-globe-host');
-  if (globeHost) {
-    lobbyGlobe = mountTacticalGlobe(globeHost, {
-      compact: true,
-      autoSpin: true,
-      selectedStrait: BLOCS_DEF[UI.lobbyIdx]?.homeId || 'malacca'
-    });
-  }
-}
-
-function patchSelectScreen() {
-  const sel = BLOCS_DEF[UI.lobbyIdx];
-  if($('mode-note'))$('mode-note').textContent=UI.mode==='HOTSEAT'?`Select 2–4 nations (${UI.hotseatIds.length} selected).`:UI.mode==='RELAY'?'Host or join a live synchronized relay room.':'One chair against eleven AI rivals.';
-  document.querySelectorAll('[data-pick-bloc]').forEach(el => {
-    const on = UI.mode==='HOTSEAT'? UI.hotseatIds.includes(BLOCS_DEF[Number(el.dataset.pickBloc)].id) : Number(el.dataset.pickBloc) === UI.lobbyIdx;
-    el.setAttribute('aria-pressed', String(on));
-    el.style.background = on ? BONE : '#0C111F';
-    el.style.color = on ? '#070A12' : BONE;
-    el.style.borderColor = on ? BONE : '#27304A';
-  });
-  document.querySelectorAll('[data-lobby-tab]').forEach(el => {
-    el.setAttribute('aria-selected', String(el.dataset.lobbyTab === UI.lobbyInspectorTab));
-  });
-  if ($('lobby-pane-DOSSIER')) $('lobby-pane-DOSSIER').style.display = UI.lobbyInspectorTab === 'DOSSIER' ? 'flex' : 'none';
-  if ($('lobby-pane-SETUP')) $('lobby-pane-SETUP').style.display = UI.lobbyInspectorTab === 'SETUP' ? 'flex' : 'none';
-  document.querySelectorAll('[data-diff]').forEach(el => {
-    const on = el.dataset.diff === UI.difficulty, c = el.dataset.color;
-    el.setAttribute('aria-pressed', String(on));
-    el.style.background = on ? c : 'transparent'; el.style.color = on ? '#070A12' : c;
-  });
-  document.querySelectorAll('[data-campaign-turns]').forEach(el => {
-    const on = Number(el.dataset.campaignTurns) === UI.campaignTurns;
-    el.setAttribute('aria-pressed', String(on));
-    el.style.background = on ? TEAL : 'transparent'; el.style.color = on ? '#070A12' : '#C3CADB';
-    el.style.borderColor = on ? TEAL : '#35405C';
-  });
-  if ($('lobby-turns-meta')) {
-    $('lobby-turns-meta').textContent = `${UI.campaignTurns} TURNS · 6 STRAITS · 12 CAPITALS`;
-  }
-  if ($('lobby-scenario-note')) {
-    const sc = SCENARIO_MAP[UI.scenarioId] || SCENARIO_MAP.STANDARD;
-    $('lobby-scenario-note').textContent = sc.summary;
-  }
-  document.querySelectorAll('[data-mode]').forEach(el => {
-    const on = el.dataset.mode === UI.mode;
-    el.style.background = on ? TEAL : 'transparent'; el.style.color = on ? '#070A12' : '#9AA3B8';
-  });
-  $('relay-bar')?.classList.toggle('closed', UI.mode !== 'RELAY');
-  $('sel-flag').style.background = sel.flag;
-  $('sel-home').textContent = `HOME WATERS · ${sel.home}`;
-  $('sel-name').textContent = sel.name;
-  $('sel-passive').textContent = sel.passive;
-  $('sel-text').textContent = sel.text;
-  if ($('sel-mandate-title') && sel.mandate) {
-    $('sel-mandate-title').textContent = sel.mandate.title;
-    $('sel-mandate-adv').textContent = '+ ' + sel.mandate.advantage;
-    $('sel-mandate-draw').textContent = '− ' + sel.mandate.drawback;
-  }
-  morphLobbyRadar(sel.radar);
-  lobbyGlobe?.focusStrait(sel.homeId);
-}
-
-// =========================================================================
-// 4B. SCREEN 01B · APPOINT YOUR CABINET (2-PANE SITUATION ROOM DESIGN)
-// =========================================================================
-function mountCabinetShell() {
-  const bloc = BLOCS_DEF[UI.lobbyIdx];
-  $('app').innerHTML = `
-    <div class="deck-screen cabinet-shell" style="border-top:4px solid #FFB627">
-      <main style="min-width:0;min-height:0;padding:18px 26px 18px;display:flex;flex-direction:column;gap:14px;overflow:hidden">
-        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;flex:none">
-          <div style="display:flex;align-items:center;gap:12px">
-            <button data-act="back-bloc" class="mono pill-btn" style="padding:6px 12px;border:1px solid #35405C;font-size:11px;color:#C3CADB">← BLOC</button>
-            <span style="width:22px;height:15px;background:${bloc.flag};display:inline-block"></span>
-            <span style="font-weight:900;font-size:15px;letter-spacing:0.04em">${bloc.name}</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px">
-            <span class="mono" style="font-size:11px;color:#9AA3B8">STEP 02 / ${UI.mode==='RELAY'?'03':'02'} · CABINET</span>
-            <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
-            <button data-act="rand-cabinet" class="mono pill-btn" style="padding:6px 12px;border:1px solid #2FD6B5;color:#2FD6B5;font-size:10.5px;font-weight:600">↻ RANDOMIZE</button>
-          </div>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px;flex:none">
-          <h1 style="margin:0;font-size:clamp(28px,3vw,38px);line-height:0.98;font-weight:900;font-stretch:120%;letter-spacing:-0.01em">Appoint your <span style="color:#FFB627">cabinet.</span></h1>
-          <span class="mono" style="font-size:10.5px;color:#9AA3B8;max-width:340px;line-height:1.4">Each Minister acts autonomously every turn, adds a Red Phone directive, and carries a compromise risk.</span>
-        </div>
-
-        <div role="tablist" aria-label="Cabinet ministries" style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:none">
-          ${MINISTRIES_DEF.map((m, idx) => `
-            <button data-min-tab="${m.id}" class="pill-btn" style="padding:9px 12px;background:#0C111F;border:1px solid #27304A;border-top:4px solid ${m.color};display:flex;flex-direction:column;gap:3px">
-              <span class="mono" style="font-size:9px;color:${m.color};font-weight:600;letter-spacing:0.1em">0${idx + 1} · ${m.skill}</span>
-              <span style="font-size:12.5px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span>
-              <span id="mtab-pick-${m.id}" class="mono" style="font-size:10px;color:#C3CADB;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
-            </button>`).join('')}
-        </div>
-
-        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;overflow:hidden">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
-            <span id="cab-active-label" class="mono" style="font-size:10.5px;font-weight:600;letter-spacing:0.14em;color:#9AA3B8"></span>
-            <span id="cab-candidate-count" class="mono" style="font-size:10px;color:#9AA3B8"></span>
-          </div>
-          ${MINISTRIES_DEF.map(m => `
-            <div id="min-pane-${m.id}" class="deck-pane-enter" style="display:none;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-content:stretch">
-              ${m.chars.map(c => {
-                const initials = c.name.split(' ').filter(w => !w.endsWith('.')).slice(0, 2).map(w => w[0]).join('');
-                return `
-                  <button data-min-id="${m.id}" data-char-id="${c.id}" aria-pressed="false" class="min-card tilt-3d" style="flex-direction:row;align-items:center;gap:12px;padding:10px 13px;min-height:0">
-                    <span class="mono" style="width:40px;height:40px;flex:none;display:flex;align-items:center;justify-content:center;background:#151C30;border:2px solid ${m.color};color:${m.color};font-size:13px;font-weight:700">${initials}</span>
-                    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px">
-                      <div style="display:flex;align-items:baseline;gap:8px;flex-wrap:wrap">
-                        <span style="font-size:14.5px;font-weight:800">${c.name}</span>
-                        <span class="mono" style="font-size:9px;color:#9AA3B8">${c.tag.toUpperCase()}</span>
-                      </div>
-                      <span style="color:#F2EFE6;font-size:11px;line-height:1.3"><b style="color:#2FD6B5">+</b> ${c.perk}</span>
-                      <span style="font-size:10.5px;color:#FF8A70;line-height:1.25"><b>−</b> ${c.flaw}</span>
-                    </div>
-                    <div class="mono" style="flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:3px">
-                      <span style="padding:2px 6px;background:#070A12;border:1px solid ${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};color:${c.risk >= 20 ? RED : c.risk >= 14 ? AMBER : TEAL};font-size:9.5px;font-weight:600">${c.risk}%</span>
-                      <span style="font-size:8.5px;color:#FFB627">☎ RP</span>
-                    </div>
-                  </button>`;
-              }).join('')}
-            </div>`).join('')}
-        </div>
-      </main>
-
-      <aside aria-label="Cabinet Dossier" style="background:#0C111F;border-left:1px solid #1E263A;display:flex;flex-direction:column;min-height:0;overflow:hidden">
-        <div id="cab-spot-bar" style="height:8px;flex:none;background:#2FD6B5;transition:background-color 180ms ease"></div>
-        <div style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;padding:16px 20px;overflow:hidden">
-          <div style="display:flex;flex-direction:column;gap:2px;flex:none">
-            <span id="cab-spot-min" class="mono" style="font-size:10px;letter-spacing:0.14em;color:#9AA3B8"></span>
-            <h2 id="cab-spot-name" style="margin:0;font-size:23px;font-weight:900;font-stretch:112%;line-height:1.05"></h2>
-            <span id="cab-spot-tag" class="mono" style="font-size:10.5px;color:#2FD6B5"></span>
-          </div>
-
-          <div style="border-left:5px solid #2FD6B5;background:#151C30;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
-            <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">MINISTRY PERK</span>
-            <span id="cab-spot-perk" style="font-size:12px;line-height:1.38;color:#F2EFE6"></span>
-          </div>
-
-          <div style="border-left:5px solid #FF5436;background:#1A141E;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
-            <div class="mono" style="display:flex;justify-content:space-between;font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FF5436">
-              <span>VULNERABILITY &amp; FLAW</span><span id="cab-spot-risk"></span>
-            </div>
-            <span id="cab-spot-flaw" style="font-size:11.5px;line-height:1.38;color:#FFD6CE"></span>
-          </div>
-
-          <div style="border-left:5px solid #FFB627;background:#1A1914;padding:9px 12px;display:flex;flex-direction:column;gap:3px;flex:none">
-            <span class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em;color:#FFB627">☎ RED PHONE DIRECTIVE (1x / 3 TURNS)</span>
-            <span id="cab-spot-rp" class="mono" style="font-size:11px;color:#F2EFE6"></span>
-          </div>
-
-          <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:6px;flex:none">
-            <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#9AA3B8;letter-spacing:0.12em">
-              <span>YOUR 4-SEAT CABINET</span>
-              <span>AVG RISK <b id="cab-avg-risk">15%</b></span>
-            </div>
-            <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px">
-              ${MINISTRIES_DEF.map(m => `
-                <button data-min-tab="${m.id}" class="pill-btn" style="display:flex;flex-direction:column;gap:1px;padding:6px 8px;background:#070A12;border:1px solid #1E263A;border-left:4px solid ${m.color}">
-                  <span class="mono" style="font-size:9px;color:${m.color};font-weight:600">${m.id.toUpperCase()} · <span id="roster-rk-${m.id}" style="color:#9AA3B8"></span></span>
-                  <span id="roster-nm-${m.id}" style="font-size:11.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
-                </button>`).join('')}
-            </div>
-            <div id="cab-synergy-note" class="mono" style="font-size:10px;color:#2FD6B5;min-height:14px"></div>
-          </div>
-
-          <div style="margin-top:auto;display:flex;flex-direction:column;gap:5px;flex:none">
-            <button data-act="launch" class="cta-btn" style="height:48px;background:#2FD6B5;color:#070A12"><span>TAKE THE CHAIR</span><span aria-hidden="true">→</span></button>
-            <span class="mono" style="font-size:9.5px;color:#9AA3B8;text-align:center">OPENING THEATER: ${bloc.home} · SEED ${UI.seedInput}</span>
-          </div>
-        </div>
-      </aside>
-    </div>`;
-}
-
-function patchCabinetScreen() {
-  const activeTab = UI.activeMinistryTab || 'treasury';
-  const activeMin = MINISTRIES_DEF.find(m => m.id === activeTab) || MINISTRIES_DEF[0];
-  const spotChar = MINISTER_MAP[UI.cabinetDraft[activeTab]] || MINISTER_MAP[activeMin.chars[0].id];
-
-  $('cab-candidate-count').textContent=`SELECT 1 OF ${activeMin.chars.length} CANDIDATES`;
-  // Show only the active ministry's candidates
-  MINISTRIES_DEF.forEach(m => {
-    const pane = $('min-pane-' + m.id);
-    if (pane) pane.style.display = m.id === activeTab ? 'grid' : 'none';
-    const picked = MINISTER_MAP[UI.cabinetDraft[m.id]];
-    if ($('mtab-pick-' + m.id) && picked) $('mtab-pick-' + m.id).textContent = picked.name;
-    if ($('roster-nm-' + m.id) && picked) $('roster-nm-' + m.id).textContent = picked.name;
-    if ($('roster-rk-' + m.id) && picked) {
-      const rk = $('roster-rk-' + m.id);
-      rk.textContent = picked.risk + '%';
-      rk.style.color = picked.risk >= 20 ? RED : picked.risk >= 14 ? AMBER : TEAL;
-    }
-  });
-
-  document.querySelectorAll('[data-min-tab]').forEach(el => {
-    const on = el.dataset.minTab === activeTab;
-    if (el.querySelector('[id^="mtab-pick-"]')) {
-      el.style.background = on ? '#151C30' : '#0C111F';
-      el.style.borderColor = on ? BONE : '#27304A';
-      el.style.borderTopColor = MINISTRIES_DEF.find(m => m.id === el.dataset.minTab).color;
-    }
-  });
-
-  let riskSum = 0;
-  document.querySelectorAll('[data-char-id]').forEach(el => {
-    const on = UI.cabinetDraft[el.dataset.minId] === el.dataset.charId;
-    el.setAttribute('aria-pressed', String(on));
-    if (on) riskSum += MINISTER_MAP[el.dataset.charId].risk;
-  });
-
-  $('cab-active-label').textContent = `${activeMin.name.toUpperCase()} · ${activeMin.skill}`;
-  $('cab-spot-bar').style.background = activeMin.color;
-  $('cab-spot-min').textContent = activeMin.name.toUpperCase();
-  $('cab-spot-name').textContent = spotChar.name;
-  $('cab-spot-tag').textContent = spotChar.tag.toUpperCase();
-  $('cab-spot-tag').style.color = activeMin.color;
-  $('cab-spot-perk').textContent = spotChar.perk;
-  $('cab-spot-flaw').textContent = spotChar.flaw;
-  $('cab-spot-risk').textContent = spotChar.risk + '% RISK/TURN';
-  $('cab-spot-rp').textContent = spotChar.redPhone;
-
-  const avg = Math.round(riskSum / 4), rEl = $('cab-avg-risk');
-  if (rEl) { rEl.textContent = avg + '%'; rEl.style.color = avg >= 18 ? RED : avg >= 13 ? AMBER : TEAL; }
-
-  const syn = [];
-  for(const synergy of SYNERGIES)if(synergy.ministers.every(id=>Object.values(UI.cabinetDraft).includes(id)))syn.push('✓ SYNERGY: '+synergy.text);
-  const shield=Object.values(UI.cabinetDraft).map(id=>MINISTER_MAP[id]).find(m=>(m?.modifiers.compromiseRiskMultiplier??1)<1);
-  if(shield)syn.push('✓ SHIELD: '+shield.name+' reduces cabinet compromise risk');
-  $('cab-synergy-note').textContent=syn.join(' · ')||'Choose ministers whose abilities fit your strategy.';
-}
-
-// =========================================================================
 // 5. SCREEN 02 · MORNING CABLE (THEATER-MATCHED + ACTIVE CAUSAL GRAPH WARNINGS)
 // =========================================================================
 function mountCableShell() {
@@ -757,14 +391,14 @@ function mountCableShell() {
   const activeNodes = s.decisionGraph.filter(n => !n.fired).slice(-3);
 
   $('app').innerHTML = `
-    <div class="deck-screen" style="border-top:4px solid ${def.color}">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #1E263A">
+    <div class="deck-screen session-report" style="${colors(s.humanId)}">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #38342e">
         <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:15px;letter-spacing:0.12em">CHOKEPOINT</button>
-        <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns} · MORNING CABLE</span></span>
+        <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#c5c1ba">/${s.maxTurns} · MORNING CABLE</span></span>
         <div style="display:flex;align-items:center;gap:10px">
-          <button data-act="open-tutorial" class="mono pill-btn" style="font-size:10px;color:#2FD6B5;padding:5px 9px;border:1px solid #27304A">? TUTORIAL</button>
-          <button id="btn-mute" data-act="mute" class="mono pill-btn" style="font-size:10.5px;color:#9AA3B8;padding:5px 9px;border:1px solid #27304A">${Sound.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
-          <span class="mono" style="font-size:11px;font-weight:600;background:${def.color};color:#070A12;padding:5px 9px">${def.label}</span>
+          <button data-act="open-tutorial" class="mono pill-btn" style="font-size:10px;color:#ff995f;padding:5px 9px;border:1px solid #413b33">? TUTORIAL</button>
+          <button id="btn-mute" data-act="mute" class="mono pill-btn" style="font-size:10.5px;color:#c5c1ba;padding:5px 9px;border:1px solid #413b33">${Sound.isMuted() ? 'SFX OFF' : 'SFX ON'}</button>
+          <span class="mono" style="font-size:11px;font-weight:600;background:${def.color};color:#0e1214;padding:5px 9px">${def.label}</span>
         </div>
       </header>
       ${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}
@@ -785,7 +419,7 @@ function mountCableShell() {
                   <p style="margin:0">${crisis.p3}</p>
                 </div>
                 <figure style="flex:0 0 226px;margin:0;background:#fff;padding:8px 8px 10px;transform:rotate(2deg);box-shadow:0 6px 16px rgba(28,23,13,0.3);display:flex;flex-direction:column;gap:6px">
-                  <div style="position:relative;height:180px;width:210px;max-width:100%;overflow:hidden;background:#0C111F">
+                  <div style="position:relative;height:180px;width:210px;max-width:100%;overflow:hidden;background:#171b1c">
                     <img src="${MAP_SVG_URI}" alt="Chart of ${st.title}" style="position:absolute;width:1200px;height:578px;max-width:none;left:${st.cropLeft}px;top:${st.cropTop}px" />
                     <span aria-hidden="true" class="strait-ping" style="position:absolute;left:64px;top:52px;width:80px;height:80px;border:3px solid #FF5436;border-radius:50%"></span>
                     <span aria-hidden="true" style="position:absolute;left:98px;top:86px;width:12px;height:12px;background:#FF5436;transform:rotate(45deg)"></span>
@@ -819,18 +453,18 @@ function mountCableShell() {
               </button>`).join('')}
           </div>
           <div style="display:flex;flex-direction:column;gap:6px;flex:none">
-            <span class="mono" style="font-size:10px;color:#9AA3B8;letter-spacing:0.14em">EXPECTED IMPACT</span>
+            <span class="mono" style="font-size:10px;color:#c5c1ba;letter-spacing:0.14em">EXPECTED IMPACT</span>
             <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
               ${['TREASURY','INFLUENCE','CREDIBILITY','STABILITY'].map((nm, i) => `
-                <div id="cs-card-${i}" class="mono" style="background:#121829;border-bottom:3px solid #6C7691;padding:7px 8px;display:flex;flex-direction:column;gap:2px;transition:border-color 160ms ease">
-                  <span style="font-size:9px;color:#C3CADB">${nm}</span>
+                <div id="cs-card-${i}" class="mono" style="background:#212523;border-bottom:3px solid #6C7691;padding:7px 8px;display:flex;flex-direction:column;gap:2px;transition:border-color 160ms ease">
+                  <span style="font-size:9px;color:#e0d8c9">${nm}</span>
                   <span id="cs-val-${i}" style="font-size:19px;font-weight:500"></span>
                   <span id="cs-del-${i}" style="font-size:10px"></span>
                 </div>`).join('')}
             </div>
-            <span id="cable-branch-txt" style="font-size:11px;color:#C3CADB;line-height:1.38"></span>
+            <span id="cable-branch-txt" style="font-size:11px;color:#e0d8c9;line-height:1.38"></span>
           </div>
-          <button data-act="send-cable" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="margin-top:auto;height:48px;background:#FFB627;color:#070A12;flex:none">
+          <button data-act="send-cable" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="margin-top:auto;height:48px;background:#FFB627;color:#0e1214;flex:none">
             <span>SEND AND GO TO THE TABLE</span><span aria-hidden="true">→</span>
           </button>
         </section>
@@ -849,9 +483,9 @@ function patchCableScreen() {
     const on = el.dataset.cableOpt === UI.cableOptKey, c = el.dataset.color;
     el.setAttribute('aria-pressed', String(on));
     el.style.background = on ? c : 'transparent';
-    el.style.color = on ? '#070A12' : BONE;
+    el.style.color = on ? '#0e1214' : BONE;
     el.style.transform = on ? 'translateX(-24px)' : 'none';
-    el.querySelector('[data-opt-key]').style.color = on ? '#070A12' : c;
+    el.querySelector('[data-opt-key]').style.color = on ? '#0e1214' : c;
   });
 
   [[me.stats.treasury,d.treasury||0,0,140],[me.stats.influence,d.influence||0,0,99],[me.stats.cred,d.cred||0,0,100],[me.stats.stability,d.stability||0,5,100]].forEach(([base,raw,lo,hi],i)=>{
@@ -877,7 +511,7 @@ function mountTableShell() {
   const ranked = Object.values(s.blocs).sort((a, b) => b.power - a.power);
 
   $('app').innerHTML = `
-    <div class="deck-screen" style="position:relative">
+    <div class="deck-screen strategy assembly" data-view="1" style="position:relative;${colors(s.humanId)}">
       <div id="table-defcon-glow" class="defcon-glow" aria-hidden="true" style="position:absolute;inset:0;pointer-events:none;z-index:5;border-top:4px solid #FFB627"></div>
 
       <header style="display:flex;align-items:stretch;border-bottom:1px solid #1E263A;height:52px;flex:none">
@@ -895,11 +529,9 @@ function mountTableShell() {
           </div>
           <span class="mono" style="font-size:10px;color:#B58CFF;white-space:nowrap">${nextSummitIn > 0 ? 'SUMMIT IN ' + nextSummitIn : 'FINAL STRETCH'}</span>
         </div>
-        <nav aria-label="Turn phase" style="display:flex;align-items:center;gap:4px;padding:0 10px;font-size:11px;font-weight:700;letter-spacing:0.08em;flex:none">
-          <span style="padding:8px 8px;color:#9AA3B8">CABLE</span>
-          <span aria-current="step" style="padding:8px 11px;background:#F2EFE6;color:#070A12">TABLE</span>
-          <span style="padding:8px 8px;color:#9AA3B8">RESOLVE</span>
-          <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 9px;margin-left:4px;border:1px solid #2FD6B5;font-size:9.5px;color:#2FD6B5;font-weight:700">? TUTORIAL</button>
+        <div class="resources">${[['Treasury','treasury'],['Military','military'],['Stability','stability'],['Influence','influence'],['Intel','intel'],['Credibility','cred']].map(([label,k])=>`<span>${label}<b>${me.stats[k]}</b></span>`).join('')}</div>
+        <nav aria-label="Desk tools" style="display:flex;align-items:center;gap:4px;padding:0 10px">
+          <button data-guide-open class="mono pill-btn" style="padding:6px 9px;margin-left:4px;border:1px solid #2FD6B5;font-size:9.5px;color:#2FD6B5;font-weight:700">? GUIDE</button>
           <button data-act="export" class="mono pill-btn" style="padding:6px 8px;border:1px solid #27304A;font-size:9.5px;color:#9AA3B8">EXPORT</button>
         </nav>
         <div style="width:338px;padding:0 14px;display:flex;align-items:center;justify-content:space-between;flex:none;border-left:1px solid #1E263A">
@@ -912,15 +544,16 @@ function mountTableShell() {
       <div id="table-coach-slot">${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}</div>
 
       <div class="table-body-grid">
+        ${operationsNav(me)}
         <aside aria-label="Standings" class="table-left-rail">
-          <div class="mono" style="display:flex;justify-content:space-between;padding:7px 12px 4px;font-size:10px;color:#9AA3B8;letter-spacing:0.1em;flex:none"><span>12 COUNCILS</span><span>PWR</span></div>
+          <div class="mono" style="display:flex;justify-content:space-between;padding:7px 12px 4px;font-size:10px;color:#9AA3B8;letter-spacing:0.1em;flex:none"><span>Councils</span><span>Power</span></div>
           <div class="table-standings-list">
             ${ranked.map((b, i) => {
               const you = b.id === s.humanId;
               return `
                 <button data-pick-rival="${b.id}" data-you="${you}" class="standing-row" style="background:${you ? BONE : 'transparent'};color:${you ? '#070A12' : BONE}">
                   <span class="mono" style="width:14px;font-size:10px">${i + 1}</span>
-                  <span aria-hidden="true" style="width:16px;height:11px;flex:none;background:${b.flag}"></span>
+                  ${crest(b.id)}
                   <span style="flex:1;min-width:0;font-size:11px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${you ? 'You · ' + b.code : b.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${b.id}"></span>`:''}</span>
                   <span class="mono" style="font-size:11.5px;font-weight:600">${b.power}</span>
                 </button>`;
@@ -944,25 +577,16 @@ function mountTableShell() {
         </aside>
 
         <main class="table-center-col">
-          <div class="p1-desk-tabs" role="tablist" aria-label="Table operations" style="flex:none">
-            <button data-table-tab="ORDERS" role="tab" aria-selected="true" class="p1-desk-tab">Theater &amp; Orders <span id="tab-badge-orders" class="mono p1-tab-pill">2</span></button>
-            <button data-table-tab="CONTRACTS" role="tab" aria-selected="false" class="p1-desk-tab">Contracts <span id="tab-badge-contracts" class="mono p1-tab-pill">0</span></button>
-            <button data-table-tab="PORTS" role="tab" aria-selected="false" class="p1-desk-tab">Ports &amp; Treaties <span id="tab-badge-ports" class="mono p1-tab-pill">0</span></button>
-            <button data-table-tab="CONGRESS" role="tab" aria-selected="false" class="p1-desk-tab">Congress <span id="tab-badge-congress" class="mono p1-tab-pill">0</span></button>
-            <button data-table-tab="DOCTRINE" role="tab" aria-selected="false" class="p1-desk-tab">Doctrine <span id="tab-badge-doctrine" class="mono p1-tab-pill">0</span></button>
-            <button data-table-tab="CAMPAIGN" role="tab" aria-selected="false" class="p1-desk-tab">Campaign <span id="tab-badge-campaign" class="mono p1-tab-pill">0</span></button>
-            <button data-table-tab="VICTORY" role="tab" aria-selected="false" class="p1-desk-tab">Victory <span id="tab-badge-victory" class="mono p1-tab-pill">4</span></button>
-          </div>
-
-          <div class="mono" style="padding:4px 14px;background:#0C111F;border-bottom:1px solid #1E263A;font-size:10px;color:#C3CADB;display:flex;justify-content:space-between;gap:10px;flex:none;white-space:nowrap;overflow:hidden">
+          <div class="mono desk-wire" style="padding:4px 14px;background:#0C111F;border-bottom:1px solid #1E263A;font-size:10px;color:#C3CADB;display:flex;justify-content:space-between;gap:10px;flex:none;white-space:nowrap;overflow:hidden">
             <span style="overflow:hidden;text-overflow:ellipsis">${s.lastCableTwist ? `<b style="color:#FFB627">${s.lastCableTwist}</b> · ` : ''}${s.rumorWire}</span>
             <span id="cab-alert-chip" style="color:#FF5436;font-weight:600;flex:none"></span>
           </div>
 
           <div class="table-stage-viewport">
+            <div class="desk-title"><small></small><h1></h1><p></p></div>
             <section id="p1-pane-ORDERS" aria-label="Theater map and orders" class="table-map-dock deck-pane-enter">
               <div id="table-map-stage" class="table-map-box">
-                <div id="table-2d-stage" class="table-map-frame">
+                <div id="chart-scroll"><div id="table-2d-stage" class="table-map-frame">
                   <img src="${MAP_SVG_URI}" alt="World map with 12 councils and 6 chokepoints" style="display:block;width:100%;height:100%" />
                   <svg viewBox="0 0 1200 578" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none">
                     <g id="p1-lanes-layer" fill="none" stroke-linecap="round">
@@ -976,7 +600,7 @@ function mountTableShell() {
                       <path id="rival-arc" d="" fill="none" stroke="#B58CFF" stroke-width="2" stroke-dasharray="4 6" opacity="0" style="animation:aimBeam 1.2s linear infinite;transition:opacity 180ms ease,stroke 180ms ease"></path>
                     </g>
                   </svg>
-                  <div id="p1-port-pins"></div>
+                  <svg class="leaders" aria-hidden="true"></svg><div id="p1-port-pins"></div>
                   ${BLOCS_DEF.map(b => {
                     const leftPct = ((b.capXY[0] / 1200) * 100).toFixed(2), topPct = ((b.capXY[1] / 578) * 100).toFixed(2);
                     const you = b.id === s.humanId, g = (s.blocs[b.id].grudges && s.blocs[b.id].grudges[s.humanId]) || 0;
@@ -992,46 +616,53 @@ function mountTableShell() {
                       <span id="st-halo-${sd.id}" style="position:absolute;inset:2px;border:1px solid transparent;border-radius:50%;transition:border-color 160ms ease"></span>
                       <span id="st-node-${sd.id}" class="strait-node"></span>
                     </button>
-                    <span id="st-lbl-${sd.id}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 5px;font-size:9px;font-weight:600;letter-spacing:0.06em;white-space:nowrap;pointer-events:none;z-index:4;transition:background-color 180ms ease"></span>`).join('')}
-                </div>
-
+                    <button id="st-lbl-${sd.id}" data-pick-strait="${sd.id}" class="mono sea-name" style="left:${sd.x};top:${sd.y}"></button>`).join('')}
+                </div></div>
                 <div id="table-3d-stage" class="globe-stage" style="display:none">
-                  <div id="table-globe-host" style="width:100%;height:100%"></div>
-                  <div class="globe-hud-label mono">
-                    <span style="color:#2FD6B5">● 3D GLOBE ACTIVE</span>
-                    <span>DRAG TO ORBIT · SCROLL TO ZOOM · CLICK BEACONS TO TARGET STRAIT</span>
+                  <div id="table-globe-host"></div>
+                  <div id="globe-pins">
+                    <svg class="leaders" aria-hidden="true"></svg>
+                    ${STRAITS_DEF.map(sd=>`<button data-pick-strait="${sd.id}" class="mono sea-name"></button>`).join('')}
+                    <div id="globe-ports"></div>
+                    <div id="globe-capitals"></div>
                   </div>
-                </div>
-
-                <div style="position:absolute;top:10px;left:12px;z-index:8;display:flex;gap:6px;align-items:center">
-                  <div class="seg-tabs mono" role="group" aria-label="Map projection">
-                    <button data-map-view="2D" aria-pressed="true" class="seg-tab">2D CHART</button>
-                    <button data-map-view="3D" aria-pressed="false" class="seg-tab">3D GLOBE ★</button>
+                  <div class="sea-index mono" role="group" aria-label="Fly to strait">
+                    ${STRAITS_DEF.map(sd=>`<button data-pick-strait="${sd.id}"></button>`).join('')}
                   </div>
+                  <div class="orbit-controls" role="group" aria-label="Globe controls">
+                    <button data-orbit="in" aria-label="Zoom in">+</button>
+                    <button data-orbit="reset" aria-label="Center selected strait" title="Center selected strait">◎</button>
+                    <button data-orbit="out" aria-label="Zoom out">−</button>
+                  </div>
+                  <span class="orbit-help mono">Drag to orbit · Scroll or pinch to zoom</span>
                 </div>
-
-                <div class="p1-layer-bar mono" role="group" aria-label="Map layers" style="top:10px;right:12px">
-                  <button data-map-layer="lanes" aria-pressed="true" class="p1-layer-btn">LANES</button>
-                  <button data-map-layer="contracts" aria-pressed="true" class="p1-layer-btn">ROUTES</button>
-                  <button data-map-layer="ports" aria-pressed="true" class="p1-layer-btn">PORTS</button>
+                <div class="map-tabs mono" role="group" aria-label="Map projection">
+                  <button data-map-view="2D" aria-pressed="true"><svg viewBox="0 0 20 20"><path d="m2 5 5-2 6 2 5-2v12l-5 2-6-2-5 2zM7 3v12m6-10v12"/></svg>2D Chart</button>
+                  <button data-map-view="3D" aria-pressed="false"><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><ellipse cx="10" cy="10" rx="4" ry="8"/><path d="M2 10h16"/></svg>3D Globe</button>
                 </div>
-
-                <div id="table-map-legend" class="mono" style="position:absolute;left:12px;bottom:8px;display:flex;gap:10px;font-size:9.5px;letter-spacing:0.06em;background:rgba(7,10,18,0.78);padding:3px 8px;z-index:6">
-                  <span style="color:#2FD6B5">○ OPEN</span><span style="color:#5B8CFF">● ESCORTED</span><span style="color:#FFB627">◇ CONTESTED</span><span style="color:#FF5436">■ BLOCKADED</span>
+                <div class="map-filters mono" role="group" aria-label="Map layers">
+                  <button data-map-layer="lanes" title="Shipping lanes">Lanes</button>
+                  <button data-map-layer="contracts" title="Contract routes">Routes</button>
+                  <button data-map-layer="ports" title="Port destinations">Ports</button>
+                </div>
+                <div id="table-map-legend" class="mono">
+                  ${Object.entries(SEA_COLORS).map(([key,color],i)=>`<span style="color:${color}">${['○','●','◇','■'][i]} ${key}</span>`).join('')}
                 </div>
               </div>
 
-              <div style="height:34px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;border-top:1px solid #1E263A;background:#0C111F;overflow:hidden">
+              <div class="lane-caption">
                 <span id="focus-bar-col" style="width:8px;height:20px;flex:none;transition:background-color 180ms ease"></span>
-                <span id="focus-title" style="font-size:13.5px;font-weight:800;white-space:nowrap"></span>
+                <button data-cycle-sea="-1" aria-label="Previous strait">‹</button>
+                <button id="focus-title" title="Center selected strait" style="font-size:13.5px;font-weight:800;white-space:nowrap"></button>
+                <button data-cycle-sea="1" aria-label="Next strait">›</button>
                 <span id="focus-state" class="mono" style="font-size:10.5px;font-weight:600;white-space:nowrap"></span>
-                <span id="focus-note" class="mono" style="font-size:10.5px;color:#9AA3B8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+                <span id="focus-note" class="mono"></span>
               </div>
 
               <div class="table-hand-dock">
                 <div style="display:flex;justify-content:space-between;align-items:center">
                   <h2 style="margin:0;font-size:11px;letter-spacing:0.14em;font-weight:800">YOUR HAND <span style="color:#9AA3B8;font-weight:500">· KEYS 1–8 · DASHED = FUSION</span></h2>
-                  <span class="mono" style="font-size:10px;color:#2FD6B5">Play 2 simultaneous cards</span>
+                  <span class="mono" style="font-size:10px;color:#2FD6B5">Select up to two orders</span>
                 </div>
                 <div class="table-hand-row">
                   ${ORDERS_DEF.map((o, i) => `
@@ -1051,8 +682,8 @@ function mountTableShell() {
 
             <section id="p1-pane-CONTRACTS" class="table-desk-pane deck-pane-enter" aria-label="Shipping contracts" style="display:none"><div id="p1-body-CONTRACTS" class="table-desk-scroll-safe"></div></section>
             <section id="p1-pane-PORTS" class="table-desk-pane deck-pane-enter" aria-label="Ports and treaties" style="display:none"><div id="p1-body-PORTS" class="table-desk-scroll-safe"></div></section>
-            <section id="p1-pane-CONGRESS" class="table-desk-pane deck-pane-enter" aria-label="Maritime Congress and megaprojects" style="display:none"><div id="p1-body-CONGRESS" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden"></div></section>
-            <section id="p1-pane-DOCTRINE" class="table-desk-pane deck-pane-enter" aria-label="Policy doctrines and specialist careers" style="display:none"><div id="p1-body-DOCTRINE" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:10px;overflow:hidden"></div></section>
+            <section id="p1-pane-CONGRESS" class="table-desk-pane deck-pane-enter" aria-label="Maritime Congress and megaprojects" style="display:none"><div id="p1-body-CONGRESS" class="table-desk-scroll-safe"></div></section>
+            <section id="p1-pane-DOCTRINE" class="table-desk-pane deck-pane-enter" aria-label="Policy doctrines and specialist careers" style="display:none"><div id="p1-body-DOCTRINE" class="table-desk-scroll-safe"></div></section>
             <section id="p1-pane-CAMPAIGN" class="table-desk-pane deck-pane-enter" aria-label="Campaign tech, supply chains, fleets, and covert operations" style="display:none"></section>
             <section id="p1-pane-VICTORY" class="table-desk-pane deck-pane-enter" aria-label="Victory tracks and mandate" style="display:none"><div id="p1-body-VICTORY" class="table-desk-scroll-safe"></div></section>
           </div>
@@ -1060,7 +691,7 @@ function mountTableShell() {
 
         <aside aria-label="Order slip and Cabinet" class="table-right-rail">
           <div style="display:flex;justify-content:space-between;align-items:center;flex:none">
-            <h2 style="margin:0;font-size:12px;letter-spacing:0.14em;font-weight:800">ORDER SLIP</h2>
+            <h2 style="margin:0;font-size:12px;letter-spacing:0.14em;font-weight:800">Review turn</h2>
             <span id="slip-ap-left" class="mono" style="font-size:11px;font-weight:600;color:#FFB627"></span>
           </div>
           <div style="display:flex;flex-direction:column;gap:5px;flex:none">
@@ -1073,6 +704,7 @@ function mountTableShell() {
                 <button id="slot-rm-${idx}" data-rm-idx="${idx}" aria-label="Remove order" style="width:28px;height:28px;text-align:center;font-size:18px;color:#9AA3B8">×</button>
               </div>`).join('')}
           </div>
+          <div class="review-context"></div>
           <div id="slip-combo" style="padding:9px 11px;display:flex;flex-direction:column;gap:3px;min-height:68px;flex:none;transition:background-color 200ms ease,color 160ms ease,border-color 160ms ease">
             <span id="combo-kicker" class="mono" style="font-size:9px;font-weight:600;letter-spacing:0.14em"></span>
             <span id="combo-name" style="font-size:18px;font-weight:900;font-stretch:118%;line-height:1.02"></span>
@@ -1080,7 +712,7 @@ function mountTableShell() {
           </div>
 
           <div class="seg-tabs mono" role="tablist" aria-label="Order slip drawers" style="width:100%;flex:none">
-            <button data-slip-tab="CABINET" role="tab" aria-selected="true" class="seg-tab" style="flex:1;text-align:center">☎ CABINET</button>
+            <button data-slip-tab="CABINET" role="tab" aria-selected="true" class="seg-tab" style="flex:1;text-align:center">CABINET</button>
             <button data-slip-tab="ULTIMATUM" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">ULTIMATUM</button>
             <button data-slip-tab="STAGED" role="tab" aria-selected="false" class="seg-tab" style="flex:1;text-align:center">STAGED <span id="slip-staged-cnt">0</span></button>
           </div>
@@ -1095,6 +727,7 @@ function mountTableShell() {
                 ${MINISTRIES_DEF.map(m => {
                   const ch = MINISTER_MAP[s.cabinet[m.id]];
                   return `<button data-rp="${m.id}" class="pill-btn" style="padding:6px 7px;border:1px solid #27304A;background:#0C111F;display:flex;flex-direction:column;gap:1px">
+                    <i class="minister-photo" style="background-position:${m.chars.findIndex(c=>c.id===ch?.id)*20}% ${MINISTRIES_DEF.indexOf(m)*100/3}%"></i>
                     <span class="mono" style="font-size:8.5px;color:${m.color};font-weight:600">${m.id.toUpperCase()} <span id="comp-tag-${m.id}" style="color:#FF5436"></span></span>
                     <span style="font-size:10.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${ch ? ch.name : m.name}</span>
                   </button>`;
@@ -1132,11 +765,12 @@ function mountTableShell() {
           </div>
 
           <div style="margin-top:auto;display:flex;flex-direction:column;gap:5px;flex:none;padding-top:6px;border-top:1px solid #1E263A">
-            <button data-act="seal-transmit" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="height:46px;background:#FF5436;color:#070A12"><span>SEAL AND TRANSMIT</span><span aria-hidden="true">→</span></button>
+            <button data-act="seal-transmit" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="height:46px;background:#FF5436;color:#070A12"><span>Confirm end turn</span><span aria-hidden="true">→</span></button>
             <span class="mono" style="font-size:9.5px;color:#9AA3B8;display:flex;justify-content:space-between"><span>SEED ${s.seed}</span><span>GRAPH ${s.decisionGraph.length} NODES</span></span>
           </div>
         </aside>
       </div>
+      ${turnBar()}
     </div>`;
 }
 
@@ -1177,15 +811,21 @@ function patchTableScreen() {
                         : st.id === UI.selectedStrait && UI.pickedOrders.includes('escort') ? 'escorted' : st.status;
   STRAITS_DEF.forEach(sd => {
     const live = s.straits[sd.id], stKey = stateOf(live), st = STATE_STYLE[stKey], on = sd.id === UI.selectedStrait;
-    $('lane-glow-' + sd.id).setAttribute('stroke', st.color);
+    $('lane-glow-' + sd.id).setAttribute('stroke', SEA_COLORS[stKey]);
     const ll = $('lane-line-' + sd.id);
-    ll.setAttribute('stroke', st.color); ll.setAttribute('stroke-dasharray', st.dash); ll.style.animation = st.anim;
+    ll.setAttribute('stroke', SEA_COLORS[stKey]); ll.setAttribute('stroke-dasharray', st.dash); ll.style.animation = st.anim;
     $('st-halo-' + sd.id).style.borderColor = on ? BONE : 'transparent';
     const nd = $('st-node-' + sd.id);
-    nd.style.borderColor = st.color; nd.style.background = (stKey === 'blockaded' || stKey === 'escorted') ? st.color : '#070A12';
+    nd.style.borderColor = SEA_COLORS[stKey]; nd.style.background = (stKey === 'blockaded' || stKey === 'escorted') ? SEA_COLORS[stKey] : '#070A12';
     nd.style.borderRadius = (stKey === 'open' || stKey === 'escorted') ? '50%' : '0';
     nd.style.transform = stKey === 'contested' ? 'rotate(45deg)' : 'none';
-    const lb = $('st-lbl-' + sd.id); lb.textContent = `${sd.name} ${live.trade}`; lb.style.background = st.color;
+    document.querySelectorAll(`#table-map-stage [data-pick-strait="${sd.id}"]`).forEach(button => {
+      button.style.setProperty('--sea', SEA_COLORS[stKey]);
+      button.setAttribute('aria-pressed', String(on));
+      button.title = `${sd.title} · ${stKey} · ${live.trade} trade`;
+      button.setAttribute('aria-label', button.title);
+      if (!button.classList.contains('strait-btn')) button.innerHTML = `${sd.name}<b>${live.trade}</b>`;
+    });
   });
 
   const sp = s.straits[UI.selectedStrait] || s.straits.malacca;
@@ -1206,11 +846,12 @@ function patchTableScreen() {
   } else rivalArc.setAttribute('opacity', '0');
 
   const fs = stateOf(sp);
-  $('focus-bar-col').style.background = STATE_STYLE[fs].color;
+  $('focus-bar-col').style.background = SEA_COLORS[fs];
   $('focus-title').textContent = sp.title;
+  $('focus-title').dataset.pickStrait = UI.selectedStrait;
   const fSt = $('focus-state');
   fSt.textContent = fs.toUpperCase() + (fs !== sp.status ? ' · PREVIEW OF YOUR ORDER' : '');
-  fSt.style.color = STATE_STYLE[fs].color;
+  fSt.style.color = SEA_COLORS[fs];
   $('focus-note').textContent = sp.id === me.homeId ? `Trade ${sp.trade}. Home waters — ${me.passive} applies.` : `Trade ${sp.trade} this turn.`;
 
   document.querySelectorAll('[data-order-card]').forEach(el => {
@@ -1283,7 +924,7 @@ function patchTableScreen() {
 
   // Phase 1 map layers, contract arcs, port hubs, operations desk & staged summary
   const lanesLayer = $('p1-lanes-layer');
-  if (lanesLayer) lanesLayer.style.opacity = UI.mapLayers.lanes ? '1' : '0.18';
+  if (lanesLayer) lanesLayer.style.opacity = UI.mapLayers.lanes ? '1' : '0';
   document.querySelectorAll('[data-map-layer]').forEach(b => {
     b.setAttribute('aria-pressed', String(Boolean(UI.mapLayers[b.dataset.mapLayer])));
   });
@@ -1337,7 +978,15 @@ function patchTableScreen() {
   const is3D = UI.mapViewMode === '3D';
   if ($('table-2d-stage')) $('table-2d-stage').style.display = is3D ? 'none' : 'block';
   if ($('table-3d-stage')) $('table-3d-stage').style.display = is3D ? 'block' : 'none';
-  if ($('table-map-legend')) $('table-map-legend').style.display = is3D ? 'none' : 'flex';
+  const chart = $('table-2d-stage');
+  const scroller = $('chart-scroll');
+  scroller.hidden = is3D;
+  if (!chartObserver) {
+    chartObserver = new ResizeObserver(() => syncChart(chart, scroller, UI.selectedStrait));
+    chartObserver.observe(chart);
+    chartObserver.observe(scroller);
+  }
+  if (!is3D) syncChart(chart, scroller, UI.selectedStrait);
   document.querySelectorAll('[data-map-view]').forEach(b => {
     b.setAttribute('aria-pressed', String(b.dataset.mapView === UI.mapViewMode));
   });
@@ -1345,7 +994,8 @@ function patchTableScreen() {
     if (!tableGlobe && $('table-globe-host')) {
       tableGlobe = mountTacticalGlobe($('table-globe-host'), {
         compact: false,
-        autoSpin: true,
+        autoSpin: false,
+        onProject: points => layoutPins($('globe-pins'), points),
         selectedStrait: UI.selectedStrait,
         layers: UI.mapLayers,
         onPickStrait: (sid) => { Sound.click(); UI.selectedStrait = sid; patchTableScreen(); }
@@ -1353,8 +1003,19 @@ function patchTableScreen() {
     }
     tableGlobe?.setPaused(UI.tableTab !== 'ORDERS');
     tableGlobe?.setLayers(UI.mapLayers);
-    tableGlobe?.updateState(s, UI.selectedStrait);
-    tableGlobe?.focusStrait(UI.selectedStrait);
+    $('globe-ports').innerHTML = portPins.innerHTML;
+    const capitals=$('globe-capitals');
+    if(!capitals.childElementCount){
+      chart.querySelectorAll('[data-map-cap]').forEach(pin=>{
+        const copy=pin.cloneNode(true);
+        copy.style.cssText=colors(copy.dataset.mapCap);
+        copy.setAttribute('aria-label',pin.title);
+        capitals.append(copy);
+      });
+    }
+    tableGlobe?.updateState(s, UI.selectedStrait, stateOf);
+    if (focusedSea !== UI.selectedStrait) tableGlobe?.focusStrait(UI.selectedStrait);
+    focusedSea = UI.selectedStrait;
   } else {
     tableGlobe?.setPaused(true);
   }
@@ -1371,7 +1032,7 @@ function patchTableScreen() {
     UI.stagedSpecialistAction, UI.stagedResearchAction, UI.stagedSupplyAction,
     UI.stagedTaskforceAction, UI.stagedWorldShockAction, UI.stagedGeoProjectAction,
     UI.stagedLegacyAction, UI.stagedCovertAction
-  ].filter(Boolean).length + Object.keys(UI.treatyResponses || {}).length;
+  ].filter(Boolean).length + Object.keys(UI.treatyResponses || {}).length + Number(Boolean(s.congress?.floorMotion));
   if ($('slip-staged-cnt')) $('slip-staged-cnt').textContent = String(stagedCount);
   document.querySelectorAll('[data-slip-tab]').forEach(b => {
     b.setAttribute('aria-selected', String(b.dataset.slipTab === UI.slipTab));
@@ -1391,9 +1052,9 @@ function patchTableScreen() {
   if (UI.tableTab === 'CONTRACTS' && $('p1-body-CONTRACTS')) {
     $('p1-body-CONTRACTS').innerHTML = renderContractsPane(s, UI.draftContract, UI.stagedContract);
   } else if (UI.tableTab === 'PORTS' && $('p1-body-PORTS')) {
-    $('p1-body-PORTS').innerHTML = renderPortsTreatiesPane(s, UI.stagedPortProject, UI.draftTreaty, UI.stagedTreaty, UI.treatyResponses);
+    $('p1-body-PORTS').innerHTML = renderPortsTreatiesPane(s, UI.stagedPortProject, UI.draftTreaty, UI.stagedTreaty, UI.treatyResponses, UI.treatyPanel);
   } else if (UI.tableTab === 'CONGRESS' && $('p1-body-CONGRESS')) {
-    $('p1-body-CONGRESS').innerHTML = renderCongressPane(s, UI.draftCongress, UI.stagedCongressProposal, UI.congressVote, UI.stagedAuthorityAction, UI.stagedMegaprojectAction, UI.congressSubTab);
+    $('p1-body-CONGRESS').innerHTML = renderCongressPane(s, UI.draftCongress, UI.stagedCongressProposal, UI.congressVote, UI.stagedAuthorityAction, UI.stagedMegaprojectAction, UI.congressSubTab, UI.ballotReviewed);
   } else if (UI.tableTab === 'DOCTRINE' && $('p1-body-DOCTRINE')) {
     $('p1-body-DOCTRINE').innerHTML = renderDoctrineSpecialistsPane(s, UI.stagedDoctrinePick, UI.stagedSpecialistAction, UI.doctrineSubTab);
   } else if (UI.tableTab === 'CAMPAIGN' && $('p1-pane-CAMPAIGN')) {
@@ -1428,6 +1089,7 @@ function patchTableScreen() {
     });
     $('p1-staged-slot').innerHTML = stagedHtml || '<div class="p1-meta-note mono" style="padding:10px;border:1px dashed #27304A">No extra deals staged yet. Visit Contracts, Ports, Congress, Doctrine, or Campaign tabs to add actions to this turn.</div>';
   }
+  updateDesk(UI);
 }
 
 // =========================================================================
@@ -1439,9 +1101,9 @@ function mountResolutionShell() {
   const nextLabel=s.turn>=s.maxTurns?'FINAL DEBRIEF':isSummit?'ENTER GLOBAL SUMMIT':`CONTINUE TO TURN ${s.turn+1}`;
   const rivals=res.rivalLedger||[], ripples=res.causalRipples||[], allChains=s.consequenceHistory||[];
   $('app').innerHTML=`
-    <div class="resolution-page" style="--resolution-accent:${defCol}">
+    <div class="resolution-page" style="${colors(s.humanId)};--resolution-accent:${defCol}">
       <header class="resolution-header">
-        <button data-act="home" class="resolution-brand">CHOKEPOINT</button>
+        <button data-act="home" class="resolution-brand">${crest(s.humanId)} CHOKEPOINT</button>
         <span class="mono resolution-turn">TURN ${String(res.turn).padStart(2,'0')}<span> / ${s.maxTurns} <span class="resolution-header-label">· SIMULTANEOUS RESOLUTION</span></span></span>
         <div style="display:flex;align-items:center;gap:8px">
           <button data-act="open-tutorial" class="mono pill-btn" style="padding:6px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
@@ -1530,7 +1192,7 @@ function mountResolutionShell() {
             <div id="rtab-RIVALS" class="resolution-report-grid" role="tabpanel" aria-labelledby="res-tab-RIVALS" style="display:none">
               ${rivals.map(r=>`
                 <article class="resolution-rival-card">
-                  <span class="resolution-rival-flag" style="background:${r.flag}" aria-hidden="true"></span>
+                  ${crest(r.id)}
                   <div><div class="resolution-rival-heading"><strong>${r.name}${s.mode==='RELAY'?`<span class="relay-friend-tag" data-relay-player-name="${r.id}"></span>`:''}</strong><span class="mono" style="color:${r.tagCol}">${r.tag}</span></div><p>${r.summary}</p></div>
                 </article>`).join('')}
             </div>
@@ -1601,19 +1263,19 @@ function patchResolutionScreen() {
 function mountSummitShell() {
   const s = UI.state, def = getSummitDef(s.turn, s.maxTurns || 15);
   $('app').innerHTML = `
-    <div class="deck-screen" style="border-top:4px solid #B58CFF">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #1E263A">
+    <div class="deck-screen session-report summit" style="${colors(s.humanId)}">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;height:52px;flex:none;padding:0 20px;border-bottom:1px solid #38342e">
         <button data-act="home" style="font-weight:900;font-stretch:122%;font-size:15px;letter-spacing:0.12em">CHOKEPOINT</button>
-        <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#9AA3B8">/${s.maxTurns} · GLOBAL SUMMIT ${def.num}</span></span>
+        <span class="mono" style="font-size:12px;font-weight:600">TURN ${String(s.turn).padStart(2,'0')}<span style="color:#c5c1ba">/${s.maxTurns} · GLOBAL SUMMIT ${def.num}</span></span>
         <div style="display:flex;align-items:center;gap:8px">
-          <button data-act="open-tutorial" class="mono pill-btn" style="padding:5px 10px;border:1px solid #35405C;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
-          <span class="mono" style="font-size:11px;font-weight:600;background:#B58CFF;color:#070A12;padding:5px 10px">BINDING VOTE</span>
+          <button data-act="open-tutorial" class="mono pill-btn" style="padding:5px 10px;border:1px solid #605449;color:#2FD6B5;font-size:10px;font-weight:700">? TUTORIAL</button>
+          <span class="mono" style="font-size:11px;font-weight:600;background:#ff6838;color:#0e1214;padding:5px 10px">BINDING VOTE</span>
         </div>
       </header>
       <main class="summit-shell">
         <section aria-label="Chamber" style="min-width:0;min-height:0;padding:18px 28px;display:flex;flex-direction:column;align-items:center;gap:12px;overflow:hidden">
           <div style="text-align:center;display:flex;flex-direction:column;gap:4px;flex:none">
-            <span class="mono" style="font-size:10.5px;color:#B58CFF;letter-spacing:0.14em">${def.motion}</span>
+            <span class="mono" style="font-size:10.5px;color:#ffb58a;letter-spacing:0.14em">${def.motion}</span>
             <h1 style="margin:0;font-size:clamp(24px,3vw,36px);line-height:1.04;font-weight:900;font-stretch:118%">${def.title}</h1>
           </div>
           <div id="summit-svg-slot" style="flex:1;min-height:0;width:100%;max-width:640px;display:flex;align-items:center;justify-content:center"></div>
@@ -1621,20 +1283,20 @@ function mountSummitShell() {
             ${[['AYE',TEAL],['NAY',RED],['ABSTAIN',AMBER]].map(([v,c]) => `<button class="pill-btn tilt-3d" data-vote="${v}" data-color="${c}" style="width:136px;height:46px;text-align:center;border:2px solid ${c};font-weight:900;letter-spacing:0.12em">${v}</button>`).join('')}
           </div>
           <div style="width:100%;max-width:720px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:none">
-            <div style="border-top:4px solid #2FD6B5;background:#121829;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
+            <div style="border-top:4px solid #2FD6B5;background:#212523;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
               <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#2FD6B5">IF PASSED · TURNS ${s.turn + 1}–${s.maxTurns || 15}</span>
               <span style="font-size:12.5px;line-height:1.35">${def.passText}</span>
             </div>
-            <div style="border-top:4px solid #FF5436;background:#121829;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
+            <div style="border-top:4px solid #FF5436;background:#212523;padding:10px 14px;display:flex;flex-direction:column;gap:4px">
               <span class="mono" style="font-size:9.5px;font-weight:600;letter-spacing:0.14em;color:#FF5436">IF DEFEATED</span>
               <span style="font-size:12.5px;line-height:1.35">${def.failText}</span>
             </div>
           </div>
         </section>
-        <aside aria-label="Delegations" style="border-left:1px solid #1E263A;padding:14px 18px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden">
-          <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#9AA3B8;letter-spacing:0.14em;flex:none"><span>DELEGATIONS</span><span>INFLUENCE</span></div>
+        <aside aria-label="Delegations" style="border-left:1px solid #38342e;padding:14px 18px;display:flex;flex-direction:column;gap:6px;min-height:0;overflow:hidden">
+          <div class="mono" style="display:flex;justify-content:space-between;font-size:10px;color:#c5c1ba;letter-spacing:0.14em;flex:none"><span>DELEGATIONS</span><span>INFLUENCE</span></div>
           <div id="summit-rows-slot" style="flex:1;min-height:0;display:grid;grid-template-rows:repeat(12,minmax(0,1fr));gap:3px"></div>
-          <button data-act="confirm-vote" class="cta-btn" style="height:46px;flex:none;background:#B58CFF;color:#070A12"><span>CONFIRM VOTE</span><span aria-hidden="true">→</span></button>
+          <button data-act="confirm-vote" class="cta-btn" style="height:46px;flex:none;background:#ff6838;color:#0e1214"><span>CONFIRM VOTE</span><span aria-hidden="true">→</span></button>
         </aside>
       </main>
     </div>`;
@@ -1645,7 +1307,7 @@ function patchSummitScreen() {
   const all = Object.values(s.blocs).map(b => {
     const you=b.id===s.humanId;
     return {
-      code: you ? 'YOU' : b.code, name: you ? b.name.split(' ')[0] + ' · You' : b.name,
+      id:b.id, code: you ? 'YOU' : b.code, name: you ? b.name.split(' ')[0] + ' · You' : b.name,
       w: Engine.summitWeight(s,b.id),
       st: you ? (UI.summitVote === 'ABSTAIN' ? 'OPEN' : UI.summitVote) : stances[b.id], you
     };
@@ -1660,9 +1322,9 @@ function patchSummitScreen() {
     const a0 = Math.PI * (1 - used / total); used += item.w; const a1 = Math.PI * (1 - used / total), mid = (a0 + a1) / 2;
     return {
       d: `M${pt(320, a0)}A320 320 0 0 1 ${pt(320, a1)}L${pt(170, a1)}A170 170 0 0 0 ${pt(170, a0)}Z`,
-      fill: item.st === 'OPEN' ? '#2A2415' : COL[item.st], stroke: item.you ? BONE : '#070A12', sw: item.you ? 5 : 3,
+      fill: item.st === 'OPEN' ? '#2A2415' : COL[item.st], stroke: item.you ? BONE : '#0e1214', sw: item.you ? 5 : 3,
       x: Math.round(360 + 248 * Math.cos(mid)), y: Math.round(334 - 248 * Math.sin(mid)),
-      code: item.code, ink: item.st === 'OPEN' ? AMBER : '#070A12'
+      code: item.code, ink: item.st === 'OPEN' ? AMBER : '#0e1214'
     };
   });
   const verdict = aye >= majority ? 'THE MOTION CARRIES' : nay >= majority ? 'THE MOTION FAILS' : `${majority - aye} MORE TO CARRY · ${total - aye - nay} IN PLAY`;
@@ -1673,21 +1335,21 @@ function patchSummitScreen() {
       <g font-family="IBM Plex Mono, monospace" font-size="12" font-weight="600" text-anchor="middle">
         ${wedges.map(w => `<text x="${w.x}" y="${w.y}" fill="${w.ink}">${w.code}</text>`).join('')}
       </g>
-      <path d="M360 4V220" stroke="#F2EFE6" stroke-width="3" stroke-dasharray="6 5"></path>
-      <g text-anchor="middle" fill="#F2EFE6" font-family="IBM Plex Mono, monospace">
+      <path d="M360 4V220" stroke="#f7efdb" stroke-width="3" stroke-dasharray="6 5"></path>
+      <g text-anchor="middle" fill="#f7efdb" font-family="IBM Plex Mono, monospace">
         <text x="360" y="316" font-size="58">${aye} : ${nay}</text>
-        <text x="360" y="344" font-size="12" fill="#C3CADB">${verdict}</text>
-        <text x="360" y="368" font-size="11" fill="#9AA3B8">AYE : NAY · MAJORITY OF VOTES CAST CARRIES</text>
+        <text x="360" y="344" font-size="12" fill="#e0d8c9">${verdict}</text>
+        <text x="360" y="368" font-size="11" fill="#c5c1ba">AYE : NAY · MAJORITY OF VOTES CAST CARRIES</text>
       </g>
     </svg>`;
   document.querySelectorAll('[data-vote]').forEach(el => {
     const on = el.dataset.vote === UI.summitVote, c = el.dataset.color;
     el.setAttribute('aria-pressed', String(on));
-    el.style.background = on ? c : 'transparent'; el.style.color = on ? '#070A12' : c;
+    el.style.background = on ? c : 'transparent'; el.style.color = on ? '#0e1214' : c;
   });
   $('summit-rows-slot').innerHTML = all.map(r => `
-    <div style="display:flex;align-items:center;gap:8px;min-height:0;padding:0 10px;background:${r.you ? '#1D2640' : '#0F1525'};border-left:5px solid ${COL[r.st]}">
-      <span class="mono" style="width:30px;font-size:10px;font-weight:600">${r.code}</span>
+    <div style="display:flex;align-items:center;gap:8px;min-height:0;padding:0 10px;background:${r.you ? '#463223' : '#191d1d'};border-left:5px solid ${COL[r.st]}">
+      ${crest(r.id)}<span class="mono" style="width:30px;font-size:10px;font-weight:600">${r.code}</span>
       <span style="flex:1;min-width:0;font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${r.name}</span>
       <span class="mono" style="font-size:9.5px;font-weight:600;color:${COL[r.st]}">${r.st === 'OPEN' ? (r.you ? 'ABSTAIN' : 'OPEN') : r.st}</span>
       <span class="mono" style="width:22px;text-align:right;font-size:12.5px;font-weight:600">${r.w}</span>
@@ -1697,12 +1359,20 @@ function patchSummitScreen() {
 // =========================================================================
 // 9. SCREEN 06 · DEBRIEF (INCLUDES CAUSAL CONSEQUENCE TIMELINE!)
 // =========================================================================
+// The victory-track winner can differ from the power leader. Keep the
+// chart, its live legend and the radar on the same two distinct rivals.
+function debriefComparison(s) {
+  const ranked = Object.values(s.blocs).sort((a,b) => Engine.compareTieBreak(s,a.id,b.id));
+  const winner = s.blocs[s.victory?.winnerId] || ranked[0];
+  const rivals = ranked.filter(b => b.id !== s.humanId);
+  const rival = winner.id === s.humanId ? rivals[0] : winner;
+  const rival2 = rivals.find(b => b.id !== rival.id);
+  return {winner, rival, rival2, myRank: ranked.findIndex(b => b.id === s.humanId) + 1};
+}
+
 function mountDebriefShell() {
   const s = UI.state, me = s.blocs[s.humanId];
-  const ranked = Object.values(s.blocs).sort((a, b) => Engine.compareTieBreak(s, a.id, b.id));
-  const myRank = ranked.findIndex(b => b.id === s.humanId) + 1;
-  const winner = (s.victory?.winnerId && s.blocs[s.victory.winnerId]) ? s.blocs[s.victory.winnerId] : ranked[0];
-  const rival2 = ranked[0]?.id === s.humanId ? ranked[1] : (ranked[1]?.id === s.humanId ? ranked[2] : ranked[1]);
+  const {winner, rival, rival2, myRank} = debriefComparison(s);
   const youWon = winner.id === me.id;
   const winTrackLabel = s.victory?.winTrack === 'TRADE' ? 'Trade Leadership'
     : s.victory?.winTrack === 'DIPLOMACY' ? 'Diplomatic Leadership'
@@ -1710,8 +1380,8 @@ function mountDebriefShell() {
     : s.victory?.winTrack === 'INFLUENCE' ? 'Coalition Influence' : 'First Chair';
   const totalSteps = Math.max(1, s.straitHistory[0].length), stMap = { o: 'open', e: 'escorted', c: 'contested', b: 'blockaded' };
   UI.debriefTurn=totalSteps;
-  const histYou = s.powerHistory[me.id] || [me.power], histWin = s.powerHistory[winner.id] || [winner.power], histR2 = s.powerHistory[rival2.id] || [rival2.power];
-  const allVals = [...histYou, ...histWin, ...histR2];
+  const histYou = s.powerHistory[me.id] || [me.power], histRival = s.powerHistory[rival.id] || [rival.power], histR2 = s.powerHistory[rival2.id] || [rival2.power];
+  const allVals = [...histYou, ...histRival, ...histR2];
   const minV = Math.min(30, ...allVals) - 5, maxV = Math.max(115, ...allVals) + 5;
   const X = (n) => 32 + (totalSteps <= 1 ? 0 : (n / (totalSteps - 1)) * 420);
   const Y = (v) => 200 - ((v - minV) / Math.max(1, maxV - minV)) * 180;
@@ -1720,11 +1390,11 @@ function mountDebriefShell() {
     .map((v, k) => { const clamped = Math.min(10, Math.max(2, v)), a = (Math.PI / 3) * k - Math.PI / 2; return `${Math.round(180 + Math.cos(a) * clamped * 9)},${Math.round(125 + Math.sin(a) * clamped * 9)}`; }).join(' ');
 
   $('app').innerHTML = `
-    <div class="deck-screen" style="border-top:4px solid #2FD6B5">
-      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 24px;border-bottom:1px solid #1E263A;flex:none">
+    <div class="deck-screen session-report debrief" style="${colors(s.humanId)}">
+      <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 24px;border-bottom:1px solid #38342e;flex:none">
         <div style="display:flex;flex-direction:column;gap:2px">
-          <span class="mono" style="font-size:10px;color:#9AA3B8;letter-spacing:0.14em">FINAL · TURN ${s.turn} OF ${s.maxTurns} · SEED ${s.seed} · HASH ${s.hash}</span>
-          <h1 style="margin:0;font-size:24px;font-weight:900;font-stretch:116%">${youWon ? `${winTrackLabel}. <span style="color:#2FD6B5">You held the straits.</span>` : `Rank #${myRank}. <span style="color:#FF5436">${winner.name} claimed ${winTrackLabel}.</span>`}</h1>
+          <span class="mono" style="font-size:10px;color:#c5c1ba;letter-spacing:0.14em">FINAL · TURN ${s.turn} OF ${s.maxTurns} · SEED ${s.seed} · HASH ${s.hash}</span>
+          <h1 style="margin:0;font-size:24px;font-weight:900;font-stretch:116%">${youWon ? `${winTrackLabel}. <span style="color:#2FD6B5">You held the straits.</span>` : `Power rank #${myRank}. <span style="color:#FF5436">${winner.name} claimed ${winTrackLabel}.</span>`}</h1>
         </div>
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <div class="seg-tabs mono" role="tablist" aria-label="Debrief sections">
@@ -1734,9 +1404,9 @@ function mountDebriefShell() {
           </div>
           <div class="mono" style="display:flex;gap:6px;font-size:11px;font-weight:600">
             <button data-act="open-tutorial" style="height:36px;padding:0 10px;border:1px solid #2FD6B5;color:#2FD6B5">? GUIDE</button>
-            <button data-act="export" style="height:36px;padding:0 12px;border:1px solid #F2EFE6">EXPORT</button>
-            <button data-act="copy-seed" style="height:36px;padding:0 12px;border:1px solid #35405C">SEED</button>
-            <button data-act="home" class="cta-btn" style="width:auto;height:36px;padding:0 14px;background:#2FD6B5;color:#070A12">NEW MATCH →</button>
+            <button data-act="export" style="height:36px;padding:0 12px;border:1px solid #f7efdb">EXPORT</button>
+            <button data-act="copy-seed" style="height:36px;padding:0 12px;border:1px solid #605449">SEED</button>
+            <button data-act="home" class="cta-btn" style="width:auto;height:36px;padding:0 14px;background:#ff6838;color:#0e1214">NEW MATCH →</button>
           </div>
         </div>
       </header>
@@ -1753,27 +1423,27 @@ function mountDebriefShell() {
               </svg>
               ${STRAITS_DEF.map((sd, n) => `
                 <span id="db-nd-${n}" class="strait-node" style="position:absolute;left:${sd.x};top:${sd.y};margin:-8px"></span>
-                <span id="db-lb-${n}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#070A12;padding:2px 6px;font-size:10px;font-weight:600;white-space:nowrap;transition:background-color 160ms ease">${sd.name}</span>`).join('')}
+                <span id="db-lb-${n}" class="mono" style="position:absolute;left:${sd.x};top:${sd.y};transform:${sd.shift};color:#0e1214;padding:2px 6px;font-size:10px;font-weight:600;white-space:nowrap;transition:background-color 160ms ease">${sd.name}</span>`).join('')}
             </div>
           </div>
-          <div style="border-top:1px solid #1E263A;padding:10px 24px 12px;display:flex;flex-direction:column;gap:8px;flex:none;background:#0A0F1B">
+          <div style="border-top:1px solid #38342e;padding:10px 24px 12px;display:flex;flex-direction:column;gap:8px;flex:none;background:#141817">
             <div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">
               <span id="db-tlabel" class="mono" style="font-size:20px;font-weight:700;color:#FFB627"></span>
               <span id="db-caption" style="font-size:14px;font-weight:700"></span>
             </div>
             <div style="display:flex;gap:8px;align-items:center">
-              <div aria-hidden="true" class="mono" style="width:74px;flex:none;display:flex;flex-direction:column;gap:2px;font-size:9px;line-height:13px;color:#C3CADB">
+              <div aria-hidden="true" class="mono" style="width:74px;flex:none;display:flex;flex-direction:column;gap:2px;font-size:9px;line-height:13px;color:#e0d8c9">
                 ${STRAITS_DEF.map(sd => `<span>${sd.name}</span>`).join('')}
               </div>
               <div role="group" aria-label="Match tape" style="flex:1;min-width:0;display:flex;gap:1px">
                 ${Array.from({ length: totalSteps }, (_, t) => `
-                  <button data-tape-turn="${t + 1}" class="mono" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:1px;border:1px solid transparent;text-align:center;font-size:8px;font-weight:600;line-height:13px;color:#070A12">
+                  <button aria-label="Replay turn ${t}" data-tape-turn="${t + 1}" class="mono" style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;padding:1px;border:1px solid transparent;text-align:center;font-size:8px;font-weight:600;line-height:13px;color:#0e1214">
                     ${STRAITS_DEF.map((_, n) => { const [bg, g] = STATE_STYLE[stMap[s.straitHistory[n][t] || 'o']].cell; return `<span style="height:13px;background:${bg}">${totalSteps <= 20 ? g : ''}</span>`; }).join('')}
                   </button>`).join('')}
               </div>
             </div>
             <div style="display:flex;align-items:center;gap:10px">
-              <label for="scrub" class="mono" style="width:74px;font-size:10px;color:#9AA3B8">SCRUB</label>
+              <label for="scrub" class="mono" style="width:74px;font-size:10px;color:#c5c1ba">SCRUB</label>
               <input id="scrub" type="range" min="1" max="${totalSteps}" step="1" value="${UI.debriefTurn}" style="flex:1;height:28px;margin:0;accent-color:#FFB627" />
             </div>
           </div>
@@ -1790,29 +1460,29 @@ function mountDebriefShell() {
               </div>
             </div>
             <svg viewBox="0 0 464 220" role="img" aria-label="Power trajectory" style="width:100%;max-height:360px">
-              <path d="M32 20H452M32 80H452M32 140H452M32 200H452" stroke="#1E263A"></path>
-              <g fill="#9AA3B8" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="end">
+              <path d="M32 20H452M32 80H452M32 140H452M32 200H452" stroke="#38342e"></path>
+              <g fill="#c5c1ba" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="end">
                 <text x="26" y="23">${Math.round(maxV)}</text><text x="26" y="113">${Math.round((maxV+minV)/2)}</text><text x="26" y="203">${Math.round(minV)}</text>
               </g>
               <line id="db-cursor" x1="32" x2="32" y1="12" y2="200" stroke="#FFB627"></line>
               <polyline points="${toLine(histR2)}" fill="none" stroke="#5B8CFF" stroke-width="2.5" stroke-dasharray="2 4"></polyline>
-              <polyline points="${toLine(histWin)}" fill="none" stroke="#FF5436" stroke-width="2.5" stroke-dasharray="8 5"></polyline>
+              <polyline points="${toLine(histRival)}" fill="none" stroke="#FF5436" stroke-width="2.5" stroke-dasharray="8 5"></polyline>
               <polyline points="${toLine(histYou)}" fill="none" stroke="#2FD6B5" stroke-width="3"></polyline>
-              <circle id="db-dot" cx="32" cy="100" r="5" fill="#2FD6B5" stroke="#070A12" stroke-width="2"></circle>
+              <circle id="db-dot" cx="32" cy="100" r="5" fill="#2FD6B5" stroke="#0e1214" stroke-width="2"></circle>
             </svg>
           </div>
           <div class="p1-panel" style="justify-content:center">
             <div class="p1-panel-head">
-              <h3>YOU VS ${winner.id === me.id ? rival2.name.toUpperCase() : winner.name.toUpperCase()}</h3>
+              <h3>YOU VS ${rival.name.toUpperCase()}</h3>
               <span class="mono p1-meta-note">CAPABILITY RADAR</span>
             </div>
             <svg viewBox="0 0 360 250" role="img" aria-label="Capability comparison radar" style="width:100%;max-height:360px">
               <polygon points="180,35 258,80 258,170 180,215 102,170 102,80" fill="none" stroke="#2C3652"></polygon>
               <polygon points="180,80 219,102.5 219,147.5 180,170 141,147.5 141,102.5" fill="none" stroke="#212A42"></polygon>
               <path d="M180 125V35M180 125L258 80M180 125L258 170M180 125V215M180 125L102 170M180 125L102 80" stroke="#212A42"></path>
-              <polygon points="${hexPts(winner.id === me.id ? rival2 : winner)}" fill="none" stroke="#FF5436" stroke-width="2" stroke-dasharray="7 4"></polygon>
+              <polygon points="${hexPts(rival)}" fill="none" stroke="#FF5436" stroke-width="2" stroke-dasharray="7 4"></polygon>
               <polygon points="${hexPts(me)}" fill="#2FD6B5" fill-opacity="0.22" stroke="#2FD6B5" stroke-width="2.5"></polygon>
-              <g fill="#C3CADB" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle">
+              <g fill="#e0d8c9" font-family="IBM Plex Mono, monospace" font-size="10" text-anchor="middle">
                 <text x="180" y="22">ECONOMY</text><text x="296" y="78">MILITARY</text><text x="288" y="184">INTEL</text>
                 <text x="180" y="236">INFLUENCE</text><text x="66" y="184">STABILITY</text><text x="66" y="78">REACH</text>
               </g>
@@ -1826,7 +1496,7 @@ function mountDebriefShell() {
             ${s.consequenceHistory.length > 0 ? `
               <div class="p1-panel">
                 <div class="p1-panel-head"><h3>CAUSAL CONSEQUENCE CHAIN</h3></div>
-                ${s.consequenceHistory.slice(-6).map(c => `<div class="mono" style="font-size:11px;padding:6px 10px;background:#070A12;border-left:4px solid ${c.color}">T${c.turn}: <b>${c.from}</b> ──▶ ${c.to}</div>`).join('')}
+                ${s.consequenceHistory.slice(-6).map(c => `<div class="mono" style="font-size:11px;padding:6px 10px;background:#0e1214;border-left:4px solid ${c.color}">T${c.turn}: <b>${c.from}</b> ──▶ ${c.to}</div>`).join('')}
               </div>` : ''}
           </div>
           <div style="min-height:0;overflow-y:auto">${renderDebriefChronicle(s)}</div>
@@ -1837,8 +1507,7 @@ function mountDebriefShell() {
 
 function patchDebriefScreen() {
   const s = UI.state, me = s.blocs[s.humanId];
-  const ranked = Object.values(s.blocs).sort((a, b) => b.power - a.power);
-  const winner = ranked[0], rival2 = ranked[1]?.id === s.humanId ? ranked[2] : ranked[1];
+  const {rival, rival2} = debriefComparison(s);
   const totalSteps = Math.max(1, s.straitHistory[0].length), curIdx = Math.min(totalSteps - 1, Math.max(0, UI.debriefTurn - 1));
   const stMap = { o: 'open', e: 'escorted', c: 'contested', b: 'blockaded' };
 
@@ -1853,7 +1522,7 @@ function patchDebriefScreen() {
     const stKey = stMap[s.straitHistory[n][curIdx] || 'o'], col = STATE_STYLE[stKey].color;
     $('db-lane-' + n).setAttribute('stroke', col);
     const nd = $('db-nd-' + n);
-    nd.style.borderColor = col; nd.style.background = (stKey === 'blockaded' || stKey === 'escorted') ? col : '#070A12';
+    nd.style.borderColor = col; nd.style.background = (stKey === 'blockaded' || stKey === 'escorted') ? col : '#0e1214';
     nd.style.borderRadius = (stKey === 'open' || stKey === 'escorted') ? '50%' : '0';
     nd.style.transform = stKey === 'contested' ? 'rotate(45deg)' : 'none';
     $('db-lb-' + n).style.background = col;
@@ -1865,14 +1534,14 @@ function patchDebriefScreen() {
     el.style.borderColor = Number(el.dataset.tapeTurn) === curIdx + 1 ? BONE : 'transparent';
   });
 
-  const histYou = s.powerHistory[me.id] || [me.power], histWin = s.powerHistory[winner.id] || [winner.power], histR2 = s.powerHistory[rival2.id] || [rival2.power];
-  const allVals = [...histYou, ...histWin, ...histR2], minV = Math.min(30, ...allVals) - 5, maxV = Math.max(115, ...allVals) + 5;
+  const histYou = s.powerHistory[me.id] || [me.power], histRival = s.powerHistory[rival.id] || [rival.power], histR2 = s.powerHistory[rival2.id] || [rival2.power];
+  const allVals = [...histYou, ...histRival, ...histR2], minV = Math.min(30, ...allVals) - 5, maxV = Math.max(115, ...allVals) + 5;
   const cx = (32 + (totalSteps <= 1 ? 0 : (curIdx / (totalSteps - 1)) * 420)).toFixed(1);
   const cy = (200 - (((histYou[curIdx] ?? me.power) - minV) / Math.max(1, maxV - minV)) * 180).toFixed(1);
   $('db-cursor').setAttribute('x1', cx); $('db-cursor').setAttribute('x2', cx);
   $('db-dot').setAttribute('cx', cx); $('db-dot').setAttribute('cy', cy);
   $('lg-you').textContent = `You ${histYou[curIdx] ?? me.power}`;
-  $('lg-win').textContent = `${winner.code} ${histWin[curIdx] ?? winner.power}`;
+  $('lg-win').textContent = `${rival.code} ${histRival[curIdx] ?? rival.power}`;
   $('lg-r2').textContent  = `${rival2.code} ${histR2[curIdx] ?? rival2.power}`;
 }
 
@@ -1907,10 +1576,13 @@ document.body.addEventListener('click', (e) => {
   if (e.target.closest?.('.tut-click-shield')) {
     Sound.click(); UI.showTutorial = false; markTutorialSeen(); renderTourModal(); return;
   }
-  const btn = e.target.closest('button'); if (!btn) return;
+  const btn = e.target.closest('button'); if (!btn || btn.hasAttribute('data-scene')) return;
   const d = btn.dataset;
-  if (d.pickBloc !== undefined) { Sound.click(); UI.lobbyIdx = Number(d.pickBloc); if(UI.mode==='HOTSEAT'){const id=BLOCS_DEF[UI.lobbyIdx].id;if(UI.hotseatIds.includes(id)){if(UI.hotseatIds.length>2)UI.hotseatIds=UI.hotseatIds.filter(x=>x!==id);}else if(UI.hotseatIds.length<4)UI.hotseatIds.push(id);} return patchSelectScreen(); }
-  if (d.lobbyTab) { Sound.click(); UI.lobbyInspectorTab = d.lobbyTab; return patchSelectScreen(); }
+  if (d.orbit) {
+    tableGlobe?.zoom?.(d.orbit);
+    if (d.orbit === 'reset') tableGlobe?.focusStrait(UI.selectedStrait);
+    return;
+  }
   if (d.mapView) { Sound.click(); UI.mapViewMode = d.mapView; return patchTableScreen(); }
   if (d.slipTab) { Sound.click(); UI.slipTab = d.slipTab; return patchTableScreen(); }
   if (d.p2Csubtab) { Sound.click(); UI.congressSubTab = d.p2Csubtab; return patchTableScreen(); }
@@ -1918,14 +1590,18 @@ document.body.addEventListener('click', (e) => {
   if (d.p3Subtab) { Sound.click(); UI.campaignSubTab = d.p3Subtab; return patchTableScreen(); }
   if (d.debriefTab) { Sound.click(); UI.debriefTab = d.debriefTab; return patchDebriefScreen(); }
   if (d.tutJump !== undefined) { Sound.click(); UI.tutorialStep = Number(d.tutJump); return renderTourModal(); }
-  if (d.minTab) { Sound.click(); UI.activeMinistryTab = d.minTab; return patchCabinetScreen(); }
-  if (d.charId && d.minId) { Sound.click(); UI.cabinetDraft[d.minId] = d.charId; return patchCabinetScreen(); }
   if (d.resTab) { Sound.click(); UI.resTab = d.resTab; return patchResolutionScreen(); }
-  if (d.diff) { Sound.click(); UI.difficulty = d.diff; return patchSelectScreen(); }
-  if (d.mode) { Sound.click(); UI.mode = d.mode; return patchSelectScreen(); }
   if (d.cableOpt) { Sound.click(); UI.cableOptKey = d.cableOpt; return patchCableScreen(); }
   if (d.defcon) { Sound.click(); UI.defconPreview = Number(d.defcon); return patchTableScreen(); }
-  if (d.pickStrait) { Sound.click(); UI.selectedStrait = d.pickStrait; return patchTableScreen(); }
+  if (d.cycleSea || d.pickStrait) {
+    const index = STRAITS_DEF.findIndex(s => s.id === UI.selectedStrait);
+    const next = (index + Number(d.cycleSea || 0) + STRAITS_DEF.length) % STRAITS_DEF.length;
+    focusedSea = null;
+    $('chart-scroll')?.removeAttribute('data-focus');
+    Sound.click();
+    UI.selectedStrait = d.pickStrait || STRAITS_DEF[next].id;
+    return patchTableScreen();
+  }
   if (d.pickRival && d.pickRival !== UI.state.humanId) { Sound.click(); UI.selectedRival = d.pickRival; return patchTableScreen(); }
   if (d.orderCard) return toggleOrder(d.orderCard);
   if (d.rmIdx !== undefined) { Sound.click(); UI.pickedOrders.splice(Number(d.rmIdx), 1); return patchTableScreen(); }
@@ -1935,7 +1611,38 @@ document.body.addEventListener('click', (e) => {
   }
   if (d.stake) { Sound.click(); UI.stake = Number(d.stake); return patchTableScreen(); }
   if (d.intent) { Sound.click(); UI.intent = d.intent; return patchTableScreen(); }
-  if (d.tableTab) { Sound.click(); UI.tableTab = d.tableTab; return patchTableScreen(); }
+  if (d.treatyPanel) {
+    Sound.click();
+    UI.treatyPanel=d.treatyPanel;
+    patchTableScreen();
+    document.querySelector('#app [data-treaty-panel][aria-pressed=true]')?.focus({preventScroll:true});
+    return;
+  }
+  if (d.deskView!==undefined || d.deskNext!==undefined) {
+    Sound.click();
+    const dest=d.deskView??nextDecision(UI).dest;
+    if(d.deskNext!==undefined&&dest==='FLOOR'&&UI.tableTab==='CONGRESS'&&UI.congressSubTab==='FLOOR'&&document.querySelector('#app .assembly[data-view="1"]')){
+      UI.ballotReviewed=true;
+      return patchTableScreen();
+    }
+    if(dest==='FLOOR'||dest==='PORTS'||dest==='ORDERS'){
+      UI.tableTab=dest==='FLOOR'?'CONGRESS':dest;
+      if(dest==='FLOOR')UI.congressSubTab='FLOOR';
+      if(dest==='PORTS')UI.treatyPanel='INBOX';
+      setDeskView(1);
+      patchTableScreen();
+      const focus=dest==='PORTS'?'.incoming-deals':dest==='FLOOR'?'.ballot-options':'.table-hand-row';
+      const area=document.querySelector('#app '+focus);
+      area?.scrollIntoView({block:'nearest'});
+      area?.querySelector('button:not(:disabled)')?.focus({preventScroll:true});
+      if(!matchMedia('(prefers-reduced-motion: reduce)').matches)area?.animate([{outline:'2px solid #efc27a'},{outline:'2px solid transparent'}],{duration:1200});
+    }else{
+      if(dest==='2'&&d.review!==undefined){UI.slipTab='STAGED';patchTableScreen()}
+      setDeskView(dest);
+    }
+    return;
+  }
+  if (d.tableTab) { setDeskView(1);Sound.click(); UI.tableTab = d.tableTab; return patchTableScreen(); }
   if (d.mapLayer) { Sound.click(); UI.mapLayers[d.mapLayer] = !UI.mapLayers[d.mapLayer]; return patchTableScreen(); }
   if (d.pickPort) {
     Sound.click();
@@ -1961,7 +1668,10 @@ document.body.addEventListener('click', (e) => {
   }
   if (d.p1Tcomp !== undefined) { Sound.click(); UI.draftTreaty.compensation = Number(d.p1Tcomp); if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
   if (d.p1Tstance) { Sound.click(); UI.draftTreaty.stance = d.p1Tstance; if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
-  if (d.p2Cvote) { Sound.click(); UI.congressVote = d.p2Cvote; return patchTableScreen(); }
+  if (d.p2Cvote) { Sound.click(); UI.congressVote = d.p2Cvote; UI.ballotReviewed=true;
+    patchTableScreen();
+    document.querySelector('#app [data-p2-cvote][aria-pressed=true]')?.focus({preventScroll:true});
+    return; }
   if (d.p2Ctype) {
     Sound.click();
     UI.draftCongress.type = d.p2Ctype;
@@ -2008,11 +1718,6 @@ document.body.addEventListener('click', (e) => {
     Sound.click();
     UI.stagedSpecialistAction = UI.stagedSpecialistAction?.kind === 'INTERVENE' ? null : { kind: 'INTERVENE' };
     return patchTableScreen();
-  }
-  if (d.campaignTurns) {
-    Sound.click();
-    UI.campaignTurns = Number(d.campaignTurns) || 15;
-    return patchSelectScreen();
   }
   if (d.p3Research) {
     Sound.click();
@@ -2062,7 +1767,7 @@ document.body.addEventListener('click', (e) => {
 
   try {
   switch (d.act) {
-    case 'home': Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
+    case 'home': fieldGuide.reset();cinema.home();Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
     case 'toggle-room-hub':if(!roomHub.open&&relay?.ready)relay.sync();roomHub.toggle();break;
     case 'reconnect-room':connectRoom();break;
     case 'new-relay-code':UI.roomCode=newRelayRoomCode();$('relay-room').value=UI.roomCode;showToast('New room code ready. Share the invite to gather your players.');break;
@@ -2090,7 +1795,7 @@ document.body.addEventListener('click', (e) => {
     case 'rand-cabinet':
       Sound.click();
       MINISTRIES_DEF.forEach(m => { UI.cabinetDraft[m.id] = m.chars[Math.floor(Math.random() * m.chars.length)].id; });
-      patchCabinetScreen(); showToast('Randomized Cabinet!'); break;
+      render(); showToast('Cabinet randomized'); break;
     case 'mute': Sound.toggle(); if ($('btn-mute')) $('btn-mute').textContent = Sound.isMuted() ? 'SFX OFF' : 'SFX ON'; break;
     case 'open-tour':
     case 'open-tutorial': Sound.click(); UI.showTutorial = true; UI.tutorialStep = 0; renderTourModal(); break;
@@ -2124,18 +1829,19 @@ document.body.addEventListener('click', (e) => {
     }
     case 'dismiss-coach': Sound.click(); UI.coachActive = false; MOUNTED_SCREEN = ''; render(); break;
     case 'rand-seed': Sound.click(); UI.seedInput = String(Math.floor(10000000 + Math.random() * 89999999)); $('input-seed').value = UI.seedInput; showToast('Seed: ' + UI.seedInput); break;
-    case 'copy-relay': {const invite=new URL(location.href);invite.search='';invite.searchParams.set('room',UI.roomCode);copyTextSafe(invite.href);showToast('Copied relay room link');break;}
+    case 'copy-relay': {if(!UI.roomCode){$('relay-room')?.reportValidity();break;}const invite=new URL(location.href);invite.search='';invite.searchParams.set('room',UI.roomCode);copyTextSafe(invite.href);showToast('Copied relay room link');break;}
     case 'import': $('file-import-lobby')?.click(); break;
     case 'load-data-json': $('file-data-json')?.click(); break;
     case 'resume': {const saved=Storage.load();if(saved)restoreSave(saved);break;}
     case 'launch': {
       Sound.confirm();
+      UI.ult=false;
       const chosen = BLOCS_DEF[UI.lobbyIdx];
       const opts = { maxTurns: UI.campaignTurns || 15, scenarioId: UI.scenarioId || 'STANDARD' };
       if(UI.mode==='RELAY'){connectRoom();break;}
       if(UI.mode==='HOTSEAT'){UI.matchState=Engine.createMatch(UI.seedInput,UI.hotseatIds.map(nationId=>({nationId,cabinet:{...UI.cabinetDraft}})),UI.difficulty,'HOTSEAT',opts);UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
       UI.state = Engine.createInitialState(UI.seedInput, chosen.id, UI.difficulty, 'SOLO', { ...UI.cabinetDraft }, opts);
-      UI.cableOptKey = 'B'; UI.pickedOrders = ['pact', 'escort']; UI.redPhonePick = null;
+      UI.cableOptKey = 'B'; UI.pickedOrders = []; UI.redPhonePick = null;
       UI.selectedStrait = chosen.homeId; UI.selectedRival = chosen.id === 'EAR' ? 'NAU' : 'EAR';
       UI.tableTab = 'ORDERS'; resetPhase1Drafts(UI.state);
       UI.defconPreview = null; Storage.save(UI.state); render(); break;
@@ -2174,7 +1880,11 @@ document.body.addEventListener('click', (e) => {
       UI.draftTreaty.compensation = 2;
       UI.draftTreaty.stance = UI.congressVote === 'NAY' ? 'NAY' : 'AYE';
       UI.tableTab = 'PORTS';
-      patchTableScreen(); break;
+      UI.treatyPanel = 'OFFER';
+      setDeskView(1);
+      patchTableScreen();
+      $('p1-treaty-partner')?.scrollIntoView({block:'center'});
+      break;
     }
     case 'export': Sound.click();if(UI.state.mode==='RELAY'){showToast('Relay progress is stored by the server; rejoin this room to resume');break;}Storage.exportGzip(UI.matchState||UI.state).then(()=>showToast('Save exported')).catch(e=>showToast(e.message));break;
     case 'copy-seed': Sound.confirm(); copyTextSafe(`CHOKEPOINT SEED ${UI.state.seed} (${UI.state.difficulty}) // HASH ${UI.state.hash}`); showToast('Copied Seed Challenge'); break;
@@ -2249,8 +1959,8 @@ document.body.addEventListener('click', (e) => {
 $('app').addEventListener('input', (e) => {
   const id = e.target.id;
   if (id === 'input-seed') UI.seedInput = e.target.value;
-  else if (id === 'relay-name') UI.displayName=e.target.value;
-  else if (id === 'relay-room') UI.roomCode = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,40);
+  else if (id === 'relay-name') { e.target.setCustomValidity(''); UI.displayName=e.target.value; }
+  else if (id === 'relay-room') e.target.value = UI.roomCode = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,40);
   else if (id === 'scrub') { UI.debriefTurn = Number(e.target.value); patchDebriefScreen(); }
 });
 
@@ -2284,7 +1994,7 @@ $('app').addEventListener('change', async (e) => {
     const sc = SCENARIO_MAP[UI.scenarioId];
     if (sc?.seed) { UI.seedInput = String(sc.seed); if ($('input-seed')) $('input-seed').value = UI.seedInput; }
     if (sc?.defaultTurns) UI.campaignTurns = sc.defaultTurns;
-    patchSelectScreen();
+    render();
   }
   else if (e.target.id === 'p3-covert-target') {
     UI.covertTargetId = e.target.value;
@@ -2322,6 +2032,10 @@ $('app').addEventListener('change', async (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  if(fieldGuide.open||cinema.key(e))return;
+  if(e.key==='Escape'&&!UI.showTutorial&&UI.state?.phase==='TABLE'&&document.querySelector('#app .strategy')){
+    setDeskView(1);return;
+  }
   const reportTab=e.target.closest?.('[data-res-tab]');
   if(reportTab&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){
     e.preventDefault();
@@ -2339,9 +2053,15 @@ window.addEventListener('keydown', (e) => {
 
 function render() {
   if(UI.handover)return;
-  const key = !UI.state ? ('LOBBY:' + UI.lobbyStep) : `${UI.state.phase}:${UI.state.turn}`;
-  const pair = !UI.state ? (UI.lobbyStep === 'CABINET' ? [mountCabinetShell, patchCabinetScreen] : [mountSelectShell, patchSelectScreen])
-             : UI.state.phase === 'CABLE' ? [mountCableShell, patchCableScreen]
+  if(cinema.draw()){
+    MOUNTED_SCREEN='';
+    fieldGuide.sync();
+    syncRelayControls();
+    if(UI.room)syncRelaySocial();
+    return;
+  }
+  const key = `${UI.state.phase}:${UI.state.turn}`;
+  const pair = UI.state.phase === 'CABLE' ? [mountCableShell, patchCableScreen]
              : UI.state.phase === 'TABLE' ? [mountTableShell, patchTableScreen]
              : UI.state.phase === 'RESOLUTION' ? [mountResolutionShell, patchResolutionScreen]
              : UI.state.phase === 'SUMMIT' ? [mountSummitShell, patchSummitScreen]
@@ -2349,6 +2069,8 @@ function render() {
   if (MOUNTED_SCREEN !== key) {
     MOUNTED_SCREEN = key;
     transitionScreen(pair[0], pair[1]);
+    cinema.decorate();
+    fieldGuide.sync();
   } else {
     pair[1]();
   }
@@ -2365,18 +2087,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   const roomParam=new URLSearchParams(location.search).get('room');if(roomParam&&/^[A-Z0-9-]{1,40}$/.test(roomParam)){UI.roomCode=roomParam;UI.mode='RELAY';}
   try {
     const resp = await fetch('./chokepoint-data.json', { cache: 'no-store',signal:AbortSignal.timeout(3000) });
-    if (resp.ok) { const cfg = await resp.json(); if (applyExternalData(cfg)) showToast(`Loaded local chokepoint-data.json (${CRISIS_DECK.length} crises)`); }
+    if (resp.ok) { const cfg = await resp.json(); applyExternalData(cfg); }
   } catch {}
   repairCabinetDraft();
   const sv = Storage.load();
-  if (sv && sv.state) UI.savedMeta = { turn: sv.state.turn };
+  if (sv && sv.state) UI.savedMeta = sv.state;
+  if(UI.mode==='RELAY')cinema.invite();
   render();
-  if (!hasSeenTutorial() && !sv && !roomParam) {
-    UI.showTutorial = true;
-    UI.tutorialStep = 0;
-    requestAnimationFrame(() => renderTourModal());
-  }
-  try{if(localStorage.getItem('chokepoint-last-room')){const b=document.createElement('button');b.dataset.act='resume-relay';b.textContent='Rejoin last relay room';b.style.cssText='padding:12px;text-decoration:underline;color:#2FD6B5';document.querySelector('aside')?.appendChild(b);}}catch{}
 
   // Delegated 3D tactile card tilt with specular sheen (respects reduced motion)
   if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {

@@ -1,0 +1,147 @@
+.film, #app .assembly {
+  --fire:#ff6838;
+  --paper:#f7efdb;
+  --line:#e8dbc634;
+  --surface:#171b1c;
+  --raised:#202425;
+  --base:#0e1214;
+  --warm:#ffb58a;
+  --muted:#c5c1ba;
+}
+.film {
+  --type:700 clamp(10px,.83vw,14px)/1.4 'IBM Plex Mono',monospace;
+  position:relative; isolation:isolate; box-sizing:border-box; height:100dvh; overflow:auto;
+  display:flex; flex-direction:column; gap:18px; padding:0 5vw; color:var(--paper);
+  background:linear-gradient(100deg,#0a1014fa,#0a1014d9),url(/office.png) center/cover;
+  font:500 clamp(14px,1.02vw,18px)/1.4 Archivo,Arial,sans-serif;
+}
+.film *, .film *::before,.film *::after {box-sizing:border-box}
+.film:not(.steady) main {animation:arrive .38s ease-out}
+@keyframes arrive {from{opacity:0;transform:translateY(10px)}}
+.film header,.film footer,.film .row,.film header strong,.film .brand {display:flex;align-items:center;gap:14px}
+.film header,.film footer {justify-content:space-between;min-height:74px;flex:none;font:var(--type);text-transform:uppercase;letter-spacing:.12em;border-bottom:1px solid var(--line)}
+.film footer {min-height:84px;border-top:1px solid var(--line);border-bottom:0}
+.film button {font:inherit;text-transform:inherit;letter-spacing:inherit;line-height:1.23;transition:background .18s,color .18s,transform .2s}
+.film button:hover,.film header svg,.film label,.film em {color:var(--fire)}
+.film .audio:before {content:'▮▎▍';margin-right:8px;color:var(--fire)}
+.film main {margin:auto;width:min(100%,1280px)}
+.film h1,.film h2,.film p {margin:0 0 .55em}
+.film h1 {font:900 clamp(30px,3.3vw,64px)/1 Archivo,Arial,sans-serif;letter-spacing:-.045em}
+.film h2 {font:500 clamp(30px,3.1vw,55px)/1.04 Georgia,serif;letter-spacing:-.035em}
+.film h2:first-letter {text-transform:uppercase}
+.film label,.film em,.film .tag,.film .forecast {font:var(--type);display:block;text-transform:uppercase;letter-spacing:.12em;margin-bottom:12px}
+.film small {display:block;font:500 clamp(12px,.94vw,16px)/1.4 Archivo,Arial,sans-serif;opacity:.8;margin-top:4px}
+.film .primary,.film-return {background:var(--fire,#ff6233);color:#120e0a;padding:16px 26px;font-weight:900}
+.film .primary:hover,.film-return:hover {background:var(--paper,#fff0dc);color:#101313}
+.film-return {padding:7px;font:700 11px monospace;text-transform:uppercase}
+.film.title {background:#090e10;overflow-x:hidden;padding:0 6vw}
+.film.title header,.film.title footer {border:0;min-height:12vh;letter-spacing:.17em}
+.film.title footer {color:#dfdbd0;font-size:11px}
+.film.title kbd {font:inherit;border:1px solid #fff8;padding:3px 6px;border-radius:3px}
+.film .titles {width:min(48vw,920px);margin:auto 0}
+.titles h1 {margin:0}
+.titles svg {display:block;width:100%;fill:#fff4df;font:1000 128px Arial,sans-serif;letter-spacing:-6px;filter:drop-shadow(0 4px 10px #0004)}
+.film .tag {display:flex;align-items:center;gap:14px;letter-spacing:.32em;color:#f1d5bb;margin:12px 0 clamp(32px,7vh,110px)}
+.film .tag:before {content:'';width:48px;height:3px;background:var(--fire)}
+.titles nav {display:flex;flex-direction:column;align-items:stretch;width:clamp(290px,26vw,510px)}
+.film .titles button {font:800 clamp(17px,1.45vw,28px)/1 Archivo,Arial,sans-serif;text-transform:uppercase;padding:1.8vh 18px;display:flex;align-items:center;gap:12px;color:#eee7dc;letter-spacing:.01em}
+.film .titles button:before {content:'';border-left:9px solid transparent;border-block:6px solid transparent}
+.film .titles nav:not(:has(:hover,:focus)) button:first-child,.film .titles button:is(:hover,:focus) {background:linear-gradient(100deg,#ff5d2c 65%,#ff5d2c00);color:#110e0c;transform:translateX(6px)}
+.film .titles nav:not(:has(:hover,:focus)) button:first-child:before,.film .titles button:is(:hover,:focus):before {border-left-color:currentColor}
+.film .split {display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:5vw}
+.film .grid,.film .candidates {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:16px 0}
+.film .grid button,.film .row button,.film .option,.film .candidates button {padding:clamp(10px,1vw,20px);background:#141a1adb;border:1px solid var(--line);font-weight:700}
+.film .row button {flex:1;text-align:center}
+.film .grid button:hover,.film .row button:hover,.film .option:hover,.film .candidates button:hover {border-color:var(--fire)}
+.film button[aria-pressed=true] {background:#472517ef;border-color:var(--fire);box-shadow:inset 3px 0 var(--fire);color:#ffd6b5}
+.film .nations button {display:flex;gap:10px;align-items:center}
+.film .nation {text-align:center}
+.film .orb {height:clamp(230px,43vh,610px);width:100%;position:relative}
+.film .candidates {grid-template-columns:repeat(6,minmax(0,1fr))}
+.film .candidates button {padding:6px;text-align:center;font-size:clamp(12px,1vw,18px)}
+.film .portrait {display:block;aspect-ratio:1;background:url(/ministers.png) 0 0/600% 400%;margin-bottom:10px}
+.film article {padding:20px;border-left:3px solid var(--fire);background:#080b0c99}
+.film.cable,.film.review,.film.phone,.film.files {background:linear-gradient(90deg,#05070793,#080b0df5 58%),url(/office.png) center/cover}
+.film .paper {padding:clamp(22px,3.5vw,65px);background:linear-gradient(115deg,#ede1c4,#fff6db 60%,#dac8a6);color:#2b2019;font:clamp(17px,1.38vw,26px)/1.45 Georgia,serif;box-shadow:0 20px 50px #0006}
+.film .paper label {color:#a1351e;border-block:1px solid #a1351e;padding:10px 0}
+.film .option {display:block;width:100%;margin:10px 0;overflow:auto}
+.film .option .portrait {float:left;width:62px;margin:0 15px 0 0}
+.film em {margin:6px 0 0;letter-spacing:.04em;color:#ffac7d}
+.film .forecast {display:flex;justify-content:space-between;margin-top:10px;letter-spacing:0}
+.film .forecast b,.film .orders b {display:block}
+.film .report {max-width:640px}
+.film .routes {grid-template-columns:repeat(3,1fr)}
+.film #counterpart {margin-left:10px}
+.film .orders button {padding:10px}
+.film .orders em {margin:0 0 5px}
+.film.broadcast,.film.news {background:linear-gradient(0deg,#080e11 3%,#081014d6 35%,transparent),url(/passage.png) center/cover}
+.film .bulletin {margin:auto 0 2vh}
+.film .bulletin label {background:#c53517;color:white;padding:10px;width:max-content;max-width:100%}
+.film .bulletin h2 {max-width:980px;font-size:clamp(32px,4.4vw,84px)}
+.film .bulletin .row {max-width:370px}
+.film .bulletin p {display:flex;gap:16px;flex-wrap:wrap;margin-top:24px}
+@media(max-width:800px){
+  .film {gap:12px}
+  .film header,.film footer {min-height:64px;gap:8px;letter-spacing:0}
+  .film header .brand span,.film header .audio:before,.film.title footer span:first-child {display:none}
+  .film:not(.title) header strong {max-width:34%}
+  .film .primary {padding:14px}
+  .film .titles {width:100%;margin-top:auto;margin-bottom:4vh}
+  .film.title header {min-height:70px}
+  .film.title footer {min-height:50px}
+  .film .split {grid-template-columns:minmax(0,1fr)}
+  .film .candidates,.film .routes {grid-template-columns:repeat(3,1fr)}
+  .film .ministries {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .film .orb {height:270px}
+  .film .nations button {gap:5px;font-size:12px}
+  .film .row {gap:6px}
+  .film .tag {letter-spacing:.15em}
+  .film .tag:before {width:25px}
+}
+.film .ship:hover {transform:translate(-50%,-50%) scale(1.06)}
+.film .ship canvas {display:block}
+.film .option:disabled {opacity:.65;cursor:default}
+
+.film .bulletin h2 {animation:arrive .33s ease-out}
+.film .bulletin h2+p {max-width:720px;font-size:1.1em}
+.film .brand {min-height:44px}
+@media(max-width:600px){
+  .film:not(.title) header {display:grid;grid-template-columns:36px 1fr auto;grid-template-rows:auto auto;gap:0 12px;padding:8px 0}
+  .film:not(.title) header strong {max-width:none;grid-column:2}
+  .film:not(.title) header .brand {grid-row:1/3}
+  .film:not(.title) header>span {grid-column:2;color:#ffba97}
+  .film:not(.title) header .audio {grid-column:3;grid-row:1/3;min-height:44px}
+}
+
+
+.film.setup,.film.multi,.film.handover {
+  background:linear-gradient(100deg,#090e10f7,#101616bf),url(/assembly.png) center/cover;
+}
+.film .setup-page {max-width:1110px}
+.film .setup-page .split {align-items:start;gap:clamp(24px,5vw,80px);grid-template-columns:repeat(2,minmax(0,1fr))}
+.setup-page section {min-width:0;border-top:1px solid var(--line);padding-top:22px}
+.setup-page .setup-fields>label:not(:first-child) {margin-top:22px}
+.setup-page p,.setup-page small {color:var(--muted);line-height:1.55}
+.setup-page p {margin:12px 0}
+.setup-page input,.setup-page game-dropdown {width:100%;min-width:0}
+.setup-page input,.setup-pair button {
+  height:44px;padding:0 14px;border:1px solid var(--line);background:var(--surface);
+  color:var(--paper);font:600 15px 'IBM Plex Mono',monospace;
+}
+.setup-page input:focus {outline-color:var(--warm)}
+.setup-pair {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.setup-pair button {font:var(--type);color:var(--warm);text-transform:uppercase}
+.setup-page .row {gap:6px}
+.setup-page .row button {padding:13px 4px}
+.film :is(.setup-page,.report) .option {padding:20px;text-align:left;font-size:1.13em}
+.film :is(.setup-page,.report) .option:hover {background:#36251e;color:var(--warm)}
+.film .setup-fields .option {padding:12px 14px;color:var(--warm);font:var(--type);text-transform:uppercase}
+.film.handover .report {text-align:center}
+.handover .primary {margin-top:24px;text-transform:uppercase;font:var(--type)}
+.film .primary:disabled {background:var(--raised);color:var(--muted);cursor:default}
+.film .relay-match-status {font-size:11px;padding:10px;letter-spacing:normal}
+@media(max-width:800px) {
+  .film .setup-page .split {grid-template-columns:minmax(0,1fr)}
+  .setup-page section {padding-top:14px}
+  .film.setup footer {position:sticky;bottom:0;background:#0e1214fa}
+}

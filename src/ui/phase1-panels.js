@@ -1,3 +1,4 @@
+import {icon} from './strategy-desk.js';
 import {
   BLOCS_DEF, BLOC_MAP, STRAIT_MAP, PORTS_DEF, PORT_MAP,
   CARGOS_DEF, CARGO_MAP, COVERAGE_DEF, COVERAGE_MAP,
@@ -110,7 +111,7 @@ export function renderContractsPane(state, draft, stagedContract) {
           ${lanePills}
         </div>
       </div>`;
-  }).join('') : `<div class="p1-meta-note">No active shipping contracts yet. Sign a route on the right to start building trade income and Track progress.</div>`;
+  }).join('') : `<div class="p1-meta-note">No active shipping contracts yet. Stage a new contract to start earning trade income.</div>`;
 
   const concHtml = concNow.totalContracts === 0
     ? `<div class="p1-conc-bar">No chokepoint dependency yet. Diversifying routes across different straits avoids single-lane collapse.</div>`
@@ -153,15 +154,15 @@ export function renderContractsPane(state, draft, stagedContract) {
         <div class="p1-route-selects">
           <label>
             <span>Origin port</span>
-            <select id="p1-origin" class="p1-select" aria-label="Origin port">
+            <game-dropdown id="p1-origin" class="p1-select" aria-label="Origin port">
               ${PORTS_DEF.map(p => `<option value="${p.id}" ${draft.originId === p.id ? 'selected' : ''}>${p.id} · ${p.name}${p.id === me.homePortId ? ' (Home)' : ''}</option>`).join('')}
-            </select>
+            </game-dropdown>
           </label>
           <label>
             <span>Destination port</span>
-            <select id="p1-dest" class="p1-select" aria-label="Destination port">
+            <game-dropdown id="p1-dest" class="p1-select" aria-label="Destination port">
               ${PORTS_DEF.filter(p => p.id !== draft.originId).map(p => `<option value="${p.id}" ${draft.destId === p.id ? 'selected' : ''}>${p.id} · ${p.name}</option>`).join('')}
-            </select>
+            </game-dropdown>
           </label>
         </div>
         <div class="p1-field-row">
@@ -188,7 +189,7 @@ export function renderContractsPane(state, draft, stagedContract) {
     </div>`;
 }
 
-export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, stagedTreaty, treatyResponses) {
+export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, stagedTreaty, treatyResponses, treatyPanel = null) {
   const meId = state.humanId;
   const me = state.blocs[meId];
   const port = state.ports?.[meId] || { portId: me.homePortId, upgrades: [], project: null };
@@ -209,14 +210,15 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
     const upkeep = Engine.portUpgradeUpkeep(state, meId, u.id);
     const disabled = owned || Boolean(port.project) || (!staged && me.stats.treasury < cost);
     return `
-      <div class="p1-upgrade-card" style="--u-col:${u.color}">
-        <div class="p1-upgrade-top">
+      <div class="port-project">
+        <div class="port-line">
           <strong>${u.name}</strong>
-          <span class="mono p1-chip ${owned ? 'ok' : building ? 'warn' : ''}">${owned ? 'Operational' : building ? 'Building' : `${cost} TR · ${u.buildTurns}T · ${upkeep} TR/T upkeep`}</span>
+          ${owned||building ? `<span class="p1-chip ${owned?'ok':'warn'}">${owned?'Operational':'Building'}</span>` :
+            `<button data-stage-port="${u.id}" class="p1-choice-btn" aria-pressed="${staged}" ${disabled?'disabled':''}>${staged?'Cancel project':`Build · ${cost} TR`}</button>`}
         </div>
-        <div class="p1-upgrade-desc">${u.focus}: ${u.effect}</div>
-        <div class="p1-upgrade-tradeoff">Trade-off: ${u.tradeOff}</div>
-        ${!owned && !building ? `<button data-stage-port="${u.id}" class="p1-action-btn" aria-pressed="${staged}" ${disabled ? 'disabled' : ''}>${staged ? 'Construction staged (cancel)' : `Begin construction (−${cost} TR)`}</button>` : ''}
+        <div class="port-meta">${u.buildTurns} turns to build　·　${upkeep} TR upkeep per turn</div>
+        <div class="p1-upgrade-desc">${u.focus} · ${u.effect}</div>
+        <div class="p1-upgrade-tradeoff">Trade-off · ${u.tradeOff}</div>
       </div>`;
   }).join('');
 
@@ -228,9 +230,10 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
   const assessCol = assess.accept ? TEAL : assess.score >= 6 ? AMBER : RED;
   const partnerIsHuman = (state.humanIds || [meId]).includes(draftTreaty.partnerId);
 
+  const tab = treatyPanel || (incomingOffers.length ? 'INBOX' : 'OFFER');
+  const inboxCount = incomingOffers.filter(o => !treatyResponses[o.id]).length;
   const incomingHtml = incomingOffers.length ? `
-    <div style="display:flex;flex-direction:column;gap:6px">
-      <div class="mono" style="font-size:10px;color:${AMBER};font-weight:600">INCOMING PROPOSALS</div>
+    <div class="incoming-deals">
       ${incomingOffers.map(o => {
         const def = TREATY_TYPE_MAP[o.type];
         const from = state.blocs[o.proposerId];
@@ -263,7 +266,7 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
         <div class="p1-meta-note">${def.summary}</div>
         <div class="p1-meta-note" style="color:#FFB4A6">${def.breachSummary}</div>
       </div>`;
-  }).join('') : `<div class="p1-meta-note">No active negotiated treaties. Offer terms below to secure passage, escorts, or non-aggression.</div>`;
+  }).join('') : `<div class="p1-meta-note">No active treaties. Choose New offer to propose an agreement.</div>`;
 
   const canOffer = draftTreaty.partnerId && draftTreaty.partnerId !== meId && me.stats.treasury >= draftTreaty.compensation && assess.label !== 'Already active' && (draftTreaty.type !== 'VOTE_COMMITMENT' || Boolean(state.congress?.floorMotion));
 
@@ -271,27 +274,30 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
     <div class="p1-grid-2">
       <section class="p1-panel" aria-label="Home port upgrades">
         <div class="p1-panel-head">
-          <h3>Home port · ${portDef.name} (${portDef.id})</h3>
+          <h3>Home port · ${portDef.name}</h3>
           <span class="mono p1-meta-note">${port.upgrades.length}/3 upgrades built</span>
         </div>
         ${projectBanner}
-        <div style="display:flex;flex-direction:column;gap:8px">${upgradesHtml}</div>
+        <div class="port-projects">${upgradesHtml}</div>
       </section>
 
       <section class="p1-panel" aria-label="Negotiated treaties">
         <div class="p1-panel-head">
-          <h3>Negotiated treaties</h3>
-          <span class="mono p1-meta-note">Your reliability: <strong style="color:${rel >= 75 ? TEAL : rel >= 55 ? AMBER : RED}">${rel}%</strong></span>
+          <h3>Treaties</h3>
+          <span class="mono p1-meta-note">Reliability <strong style="color:${rel >= 75 ? TEAL : rel >= 55 ? AMBER : RED}">${rel}%</strong></span>
         </div>
-        ${incomingHtml}
-        <div style="display:flex;flex-direction:column;gap:6px">${activeTreatiesHtml}</div>
-
-        <div style="border-top:1px solid #1E263A;padding-top:10px;display:flex;flex-direction:column;gap:8px">
+        <div class="treaty-tabs" role="group" aria-label="Treaty views">
+          ${[['INBOX',`Inbox (${inboxCount})`],['OFFER','New offer'],['ACTIVE',`Active (${activeTreaties.length})`]].map(([id,name])=>
+            `<button data-treaty-panel="${id}" aria-pressed="${tab===id}">${name}</button>`).join('')}
+        </div>
+        ${tab==='INBOX' ? incomingHtml || '<div class="p1-meta-note">No incoming offers this turn.</div>' : tab==='ACTIVE' ?
+          `<div class="incoming-deals">${activeTreatiesHtml}</div>` : `
+        <div class="treaty-form">
           <div class="p1-field-row">
             <span class="p1-field-label">Partner</span>
-            <select id="p1-treaty-partner" class="p1-select" aria-label="Treaty partner">
+            <game-dropdown id="p1-treaty-partner" class="p1-select" aria-label="Treaty partner">
               ${BLOCS_DEF.filter(b => b.id !== meId).map(b => `<option value="${b.id}" ${draftTreaty.partnerId === b.id ? 'selected' : ''}>${b.code} · ${b.name} (${b.home})</option>`).join('')}
-            </select>
+            </game-dropdown>
           </div>
           <div class="p1-field-row">
             <span class="p1-field-label">Treaty</span>
@@ -315,7 +321,7 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
           <button data-act="toggle-stage-treaty" class="p1-action-btn" aria-pressed="${Boolean(stagedTreaty)}" ${(!canOffer && !stagedTreaty) ? 'disabled' : ''}>
             ${stagedTreaty ? `Treaty proposal staged (${TREATY_TYPE_MAP[stagedTreaty.type].name} → ${state.blocs[stagedTreaty.partnerId].code}) — cancel` : `Offer ${tDef.name} (${draftTreaty.compensation ? `−${draftTreaty.compensation} TR on sign` : 'Mutual'})`}
           </button>
-        </div>
+        </div>`}
       </section>
     </div>`;
 }
@@ -334,16 +340,22 @@ export function renderVictoryMandatePane(state) {
       ? `<div class="p1-hold-banner"><strong>Active Victory Hold:</strong> ${activeHolders.map(([id, h]) => `${state.blocs[id].name} holds ${h.track} (${h.count}/${VICTORY_HOLD_TURNS} turns)`).join(' · ')}. Disrupt them before they complete ${VICTORY_HOLD_TURNS} consecutive turns!</div>`
       : `<div class="p1-meta-note mono">Eligibility opens Turn ${getVictoryMinTurn(state.maxTurns || 15)} · Requires ${VICTORY_HOLD_TURNS} consecutive turns held · Tie-break: Power → Credibility → Treasury → Bloc ID.</div>`;
 
-  const cards = VICTORY_TRACKS_DEF.map(v => {
+  const emblems = [
+    'M3 19V5m0 14h18M6 15l5-6 4 3 6-8m-5 0h5v5',
+    'M12 21V9m0 6Q1 14 3 4q8-1 9 11Zm0 3q1-12 10-12 0 11-10 12Z',
+    'M12 2l9 4v5q0 7-9 11-9-4-9-11V6zM8 12l3 3 5-6',
+    'M12 3a3 3 0 1 0 .01 0M6 21v-3a6 6 0 0 1 12 0v3M4 7a2 2 0 1 0 .01 0M20 7a2 2 0 1 0 .01 0M2 19v-2q0-3 3-3m17 5v-2q0-3-3-3'
+  ];
+  const cards = VICTORY_TRACKS_DEF.map((v,index) => {
     const myT = state.victory?.tracks?.[meId]?.[v.id] || { score: 0, pct: 0, met: false, isLeader: false };
     const leaderId = Object.keys(state.blocs).find(id => state.victory?.tracks?.[id]?.[v.id]?.isLeader) || meId;
     const leader = state.blocs[leaderId];
     const leaderT = state.victory?.tracks?.[leaderId]?.[v.id] || { score: 0, pct: 0 };
     const myHold = holds[meId]?.track === v.id ? holds[meId].count : 0;
     return `
-      <article class="p1-track-card" style="--v-col:${v.color}">
+      <article class="p1-track-card">
         <div class="p1-contract-top">
-          <span style="color:${v.color}">${v.name}</span>
+          <span>${icon(emblems[index])}${v.name}</span>
           <span class="mono">${myT.pct}%</span>
         </div>
         <div class="p1-track-bar"><span style="width:${myT.pct}%"></span></div>
@@ -362,7 +374,7 @@ export function renderVictoryMandatePane(state) {
     <div class="p1-grid-2">
       <section class="p1-panel">
         <div class="p1-panel-head">
-          <h3>National Mandate · ${me.mandate.title}</h3>
+          <h3>Mandate · ${me.mandate.title}</h3>
           <span class="mono p1-meta-note">${me.name}</span>
         </div>
         <div class="p1-mandate-adv"><strong>Advantage:</strong> ${me.mandate.advantage}</div>
@@ -370,7 +382,7 @@ export function renderVictoryMandatePane(state) {
       </section>
       <section class="p1-panel">
         <div class="p1-panel-head">
-          <h3>Seeded Secondary Objective</h3>
+          <h3>Secondary objective</h3>
           <span class="mono p1-chip ${meta.secondaryDone ? 'ok' : 'warn'}">${meta.secondaryDone ? 'Completed' : 'In progress'}</span>
         </div>
         <strong style="font-size:13.5px">${obj ? obj.name : 'Campaign Mandate'}</strong>
