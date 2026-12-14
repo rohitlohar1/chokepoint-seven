@@ -30,6 +30,8 @@ Tests cover deterministic simulation, browser saves, reconnect recovery, concurr
 - [Edit game rules](docs/rules.md): `public/chokepoint-data.json` is the active content pack. Rooms and saves retain their initial rules.
 - [Three-phase feature roadmap](docs/roadmap.md): proposed additions inspired by Civilization V: Brave New World.
 
-The first player hosts an online room. Two to four players choose different nations, then the host starts. Use separate browser profiles for different players. Rejoin from the same browser to recover your saved seat. Timed-out players receive AI orders for that turn.
+Choose **Host a room**, set up your nation and cabinet, then copy the invite from the lobby. Friends can follow the link or choose **Join a room** and enter the code to preview the settings and occupied nations. Once all 2–4 players are connected and have marked themselves ready, the host can start. Rooms created before the ready check keep their original start rules. Use separate browser profiles for different players. Rejoin from the same browser to recover your saved seat. Timed-out players receive AI orders for that turn.
 
 Local games autosave after completed turns and support save import/export. Clearing browser storage removes local saves and online reconnect credentials, including the anonymous Supabase session. The server validates submissions and saves history; browsers run the shared simulation. This supports casual multiplayer. Competitive anti-cheat and truly secret intelligence require additional server authority.
+
+See the [multiplayer release guide](docs/multiplayer-release.md) for reservations, deadlines, recovery, passage settlement and compatibility.

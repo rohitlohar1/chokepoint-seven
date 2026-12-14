@@ -136,6 +136,10 @@ func markPresent(r *Room, p *Seat, now time.Time) bool {
 	if returned {
 		appendRoomMessage(r, p, "return", "", "", now)
 	}
+	if p.Presence != "online" {
+		p.ConnectedAt = now
+	}
+	p.OfflineAt = time.Time{}
 	p.Presence = "online"
 	p.SeenUntil = now.Add(75 * time.Second)
 	return returned
@@ -147,14 +151,22 @@ func reconcilePresence(r *Room, now time.Time) bool {
 		// Existing rooms are upgraded quietly, without historical departure spam.
 		if p.Presence == "" {
 			if now.Before(p.SeenUntil) {
+				if p.Presence != "online" {
+					p.ConnectedAt = now
+				}
+				p.OfflineAt = time.Time{}
 				p.Presence = "online"
 			} else {
+				p.Ready = false
+				p.OfflineAt = p.SeenUntil
 				p.Presence = "offline"
 			}
 			changed = true
 			continue
 		}
 		if p.Presence == "online" && !now.Before(p.SeenUntil) {
+			p.Ready = false
+			p.OfflineAt = p.SeenUntil
 			p.Presence = "offline"
 			appendRoomMessage(r, p, "disconnect", "", "", now)
 			changed = true

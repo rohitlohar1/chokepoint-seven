@@ -78,9 +78,10 @@ func (s *supabaseStore) load(ctx context.Context, id string) (*storedRoom, error
 		return nil, nil
 	}
 	r := rows[0].State
-	if r == nil || r.ID != id || r.Turn < 1 || r.Turn > 15 || len(r.History) > 17 || r.Pending == nil || r.Hashes == nil || len(r.Players) < 1 || len(r.Players) > 4 {
+	if r == nil || r.ID != id || r.Turn < 1 || r.Turn > effectiveMaxTurns(r) || len(r.History) > 50 || r.Pending == nil || r.Hashes == nil || len(r.Players) < 1 || len(r.Players) > 4 {
 		return nil, errors.New("Invalid stored room")
 	}
+	r.Expiry = rows[0].Expires
 	return &storedRoom{Revision: rows[0].Revision, State: r}, nil
 }
 

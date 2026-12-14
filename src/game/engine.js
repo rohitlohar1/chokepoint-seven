@@ -96,13 +96,16 @@ const Engine = (() => {
   }
   function selectCrisis(state) {
     const history=state.crisisHistory, seen=new Set(history.map(c=>c.id));
-    const eligible=c=>matchesConditions(state,c.conditions)&&!history.some(h=>h.id===c.id&&state.turn-h.turn<=(c.cooldownTurns??15));
+    const seats=state.sharedRoutes?state.sharedSeats:[state.humanId];
+    const eligible=c=>seats.some(id=>matchesConditions(state,c.conditions,id))&&!history.some(h=>h.id===c.id&&state.turn-h.turn<=(c.cooldownTurns??15));
     state.pendingCrises=state.pendingCrises.filter(q=>!seen.has(q.crisisId));
     const due=state.pendingCrises.find(q=>q.dueTurn<=state.turn&&eligible(CRISIS_DECK.find(c=>c.id===q.crisisId)));
     let chosen=due&&CRISIS_DECK.find(c=>c.id===due.crisisId);
     if(!chosen){
       let pool=CRISIS_DECK.filter(c=>!c.followUpOnly&&!seen.has(c.id)&&eligible(c));
-      const home=pool.filter(c=>c.straitId===state.blocs[state.humanId].homeId);
+      const routes=state.sharedRoutes;
+      const target=routes?routes[(state.seed+state.turn-1)%routes.length]:state.blocs[state.humanId].homeId;
+      const home=pool.filter(c=>c.straitId===target);
       if(state.turn<=2&&home.length)pool=home;
       // For 30/45-turn campaigns, once all unique cards have been drawn, recycle cards cooled down by >= 10 turns.
       if(!pool.length&&state.maxTurns>15){
@@ -269,7 +272,7 @@ const Engine = (() => {
   function createInitialState(seed, humanId, difficulty, mode, cabinet, options = {}) {
     const sNum = Number(String(seed).replace(/\D/g, '')) || 20261208;
     if(!Number.isInteger(sNum)||sNum<1||sNum>4294967295)throw new Error('Seed must be a number from 1 to 4294967295');
-    const maxTurns = CAMPAIGN_PRESET_MAP[options?.maxTurns] ? options.maxTurns : 15;
+    const maxTurns = options.scenarioId==='TWO_CANALS'?15:CAMPAIGN_PRESET_MAP[options?.maxTurns] ? options.maxTurns : 15;
     const scenarioId = SCENARIO_MAP[options?.scenarioId] ? options.scenarioId : 'STANDARD';
     cabinet ||= Object.fromEntries(MINISTRIES_DEF.map(m=>[m.id,m.chars[0].id]));
     if(!MINISTRIES_DEF.every(m=>m.chars.some(c=>c.id===cabinet[m.id])))throw new Error('Invalid cabinet for these rules');
@@ -314,6 +317,18 @@ const Engine = (() => {
     initPhase2State(state);
     initPhase1State(state, () => draw(state));
     initPhase3State(state, () => (draw(state) % 10000) / 10000, scenarioId);
+    if(options.simulation===2){
+      state.simulation=2;
+      if(options.seats){
+        state.sharedSeats=options.seats;
+        state.sharedRoutes=[...new Set(options.seats.map(id=>blocs[id].homeId))].sort();
+      }
+    }
+    if(scenarioId==='TWO_CANALS'){
+      state.straits.suez.status='contested';
+      state.straitHistory[STRAITS_DEF.findIndex(st=>st.id==='suez')][0]='c';
+      state.canals={peak:0,relief:null,restored:0};
+    }
     selectCrisis(state);
     state.hash = computeStateHash(state);
     return state;
@@ -501,7 +516,7 @@ const Engine = (() => {
 
       shields[meId]=bluffShield;
       ministryBriefs.slice(briefStart).forEach(b=>b.blocId=meId);
-      next.playerMeta[meId]={compromised:next.compromised,redPhoneCd:next.redPhoneCd,crackedRivals:next.crackedRivals};
+      next.playerMeta[meId]={...meta,compromised:next.compromised,redPhoneCd:next.redPhoneCd,crackedRivals:next.crackedRivals};
     }
     meId=primaryId; me=next.blocs[meId]; mp=plans[meId]; cab=cabinetFor(meId);
     next.humanId=primaryId; next.cabinet=cab;
@@ -781,7 +796,14 @@ const Engine = (() => {
       next.blocs[id].power = computePower(next.blocs[id]);
       next.powerHistory[id].push(next.blocs[id].power);
     });
+    if(next.canals){
+      const c=next.canals, traffic=next.contracts.filter(x=>x.lanes.includes('panama')).length;
+      if(next.turn<=9)c.peak=Math.max(c.peak,traffic);
+      if(next.turn>=5&&next.turn<=9&&traffic>=3&&!c.relief)next.straits.panama.status='contested';
+      if(next.turn>=10&&['suez','panama'].every(id=>['open','escorted'].includes(next.straits[id].status)))c.restored++;
+    }
     evaluateVictoryTracks(next, true);
+    if(next.simulation===2&&next.victory?.winnerId&&!next.decidedAt)next.decidedAt=next.turn;
     if (next.turn >= next.maxTurns && !next.victory.winnerId) finalizeTurn15Winner(next);
     STRAITS_DEF.forEach((sd, i) => next.straitHistory[i].push(next.straits[sd.id].status[0]));
 
@@ -851,6 +873,9 @@ const Engine = (() => {
     else if (next.turn >= next.maxTurns) { finalizeTurn15Winner(next); next.phase = 'DEBRIEF'; }
     else {
       next.turn++;
+      if(next.canals&&next.turn===10&&next.canals.peak>=3&&!next.canals.relief){
+        for(const b of Object.values(next.blocs))b.stats.treasury=Math.max(0,b.stats.treasury-3);
+      }
       selectCrisis(next);
       next.phase = 'CABLE';
     }
@@ -881,6 +906,7 @@ const Engine = (() => {
       const v = typeof humanVote==='object' && humanVote[b.id] ? humanVote[b.id] : b.id === next.humanId && typeof humanVote==='string' ? humanVote : stances[b.id] || 'OPEN';
       if (v === 'AYE') aye += w; else if (v === 'NAY') nay += w;
     });
+    if(next.canals&&next.turn===5)next.canals.relief=aye>nay;
     if (aye > nay && !next.charters.includes(def.charterId)) {
       next.charters.push(def.charterId);
       if (def.charterId === 'STRATEGIC_RESERVES') {
@@ -909,6 +935,7 @@ const Engine = (() => {
     }
     addCausalNode(next, 'SUMMIT_VOTE', null, `T${next.turn}: ${typeof humanVote==='object'?Object.entries(humanVote).sort().map(([id,v])=>id+' '+v).join(', '):'Voted '+humanVote} on ${def.title}`);
     next.summitResult = { title: def.title, passed: aye > nay, aye, nay };
+    if(next.simulation===2)(next.publicVotes??=[]).push({turn:next.turn,...next.summitResult});
     next.turn++;
     selectCrisis(next);
     next.phase = 'CABLE';
@@ -919,7 +946,7 @@ const Engine = (() => {
   function createMatch(seed, players, difficulty='Standard', mode='RELAY', options = {}) {
     const roster=[...players].sort((a,b)=>a.nationId.localeCompare(b.nationId));
     if(roster.length<1||roster.length>4||new Set(roster.map(p=>p.nationId)).size!==roster.length||roster.some(p=>!BLOC_MAP[p.nationId]))throw new Error('Invalid roster');
-    const s=createInitialState(seed,roster[0].nationId,difficulty,mode,roster[0].cabinet,options);
+    const s=createInitialState(seed,roster[0].nationId,difficulty,mode,roster[0].cabinet,{...options,seats:roster.map(p=>p.nationId)});
     s.humanIds=roster.map(p=>p.nationId);s.cabinets={};s.playerMeta={};
     for(const p of roster) {
       const b=s.blocs[p.nationId];b.isHuman=true;
@@ -942,6 +969,9 @@ const Engine = (() => {
   }
   function previewCable(state,nationId,choice) {
     const s=viewFor(beginMatchTurn(state),nationId);
+    // Every chair consumes one roll in canonical nation order. Preview
+    // only this chair's roll without inspecting any other player's plan.
+    if(s.simulation===2)for(let i=0;i<s.humanIds.indexOf(nationId);i++)s.rng=nextUint32(s.rng).nextRng;
     return applyCableChoice(s,choice,false);
   }
   function pickAICrisis(state,id) {
@@ -958,6 +988,7 @@ const Engine = (() => {
       validatePlan(sub,id);
       s.humanId=id;s.cabinet=s.cabinets[id];Object.assign(s,s.playerMeta[id]);s.phase='CABLE';
       s=applyCableChoice(s,sub.crisisChoice,false);
+      if(s.simulation===2)s.playerMeta[id].lastCableTwist=s.lastCableTwist;
       if(sub.purge&&s.compromised.length){s=purgeCompromisedMinister(s,s.compromised[0]);s.playerMeta[id].compromised=s.compromised;}
       plans[id]={...sub,orders:[...sub.orders]};
     }
@@ -979,6 +1010,7 @@ const Engine = (() => {
     if (p.treatyProposal !== undefined && p.treatyProposal !== null) {
       const tp = p.treatyProposal;
       const def = tp && TREATY_TYPE_MAP[tp.type];
+      if(tp.straitId&&(!STRAIT_MAP[tp.straitId]||tp.type!=='PASSAGE'||![1,2,3].includes(tp.duration)))throw new Error('Invalid passage terms');
       if (!def || !BLOC_MAP[tp.partnerId] || tp.partnerId === nationId || !def.allowedComp.includes(tp.compensation)) {
         throw new Error('Invalid treaty proposal');
       }
@@ -989,7 +1021,7 @@ const Engine = (() => {
     if (p.treatyResponses !== undefined && p.treatyResponses !== null) {
       if (typeof p.treatyResponses !== 'object' || Array.isArray(p.treatyResponses)) throw new Error('Invalid treaty responses');
       const entries = Object.entries(p.treatyResponses);
-      if (entries.length > 8 || entries.some(([k, v]) => !/^OF\d{1,6}$/.test(k) || !['ACCEPT', 'DECLINE'].includes(v))) {
+      if (entries.length > 8 || entries.some(([k, v]) => !/^OF\d{1,6}$/.test(k) || !['ACCEPT', 'DECLINE','COUNTER_3','COUNTER_5','TERM_1','TERM_2','TERM_3'].includes(v))) {
         throw new Error('Invalid treaty responses');
       }
     }

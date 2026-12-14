@@ -560,6 +560,7 @@ const GEO_PROJECT_MAP = Object.fromEntries(GEO_PROJECTS_DEF.map(g => [g.id, g]))
 
 const SCENARIOS_DEF = [
   { id: 'STANDARD',            name: 'Global Chokepoint (Standard)', seed: null,   defaultTurns: 15, summary: 'Balanced maritime order with open seas and full freedom of strategy.' },
+  { id:'TWO_CANALS',name:'The Two Canal Crisis',seed:501975,defaultTurns:15,summary:'Suez opens contested. Reach three simultaneous Panama contracts before turn 10 and risk congestion. Pass turn 5 relief to avoid a 3 TR levy. Restore both canals for four of the last six turns.' },
   { id: 'HORMUZ_SHOCK',        name: 'Hormuz Energy Shock',          seed: 301947, defaultTurns: 30, summary: 'Global Oil stockpiles begin depleted with Hormuz contested and high Tension. Secure energy or build the Alternative Energy Hub.' },
   { id: 'SEMICONDUCTOR_SIEGE', name: 'Semiconductor Supply Siege',   seed: 448219, defaultTurns: 30, summary: 'Taiwan Strait opens contested with acute Semiconductor & Mineral shortages. Build supply substitution or the Bypass Railway.' },
   { id: 'COALITION_COLD_WAR',  name: 'Congress Coalition Cold War',  seed: 772105, defaultTurns: 30, summary: 'Rival blocs begin with polarized Policy Doctrines and contested Independent Authorities. Master Maritime Congress to prevail.' }

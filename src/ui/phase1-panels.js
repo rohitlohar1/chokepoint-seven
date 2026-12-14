@@ -1,3 +1,4 @@
+import {ledger} from './briefing.js';
 import {icon} from './strategy-desk.js';
 import {
   BLOCS_DEF, BLOC_MAP, STRAIT_MAP, PORTS_DEF, PORT_MAP,
@@ -224,7 +225,7 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
 
   // Treaties section
   const activeTreaties = Engine.activeTreatiesFor(state, meId);
-  const incomingOffers = (state.treatyOffers || []).filter(o => o.partnerId === meId);
+  const incomingOffers = (state.treatyOffers || []).filter(o => (o.respondent||o.partnerId) === meId);
   const tDef = TREATY_TYPE_MAP[draftTreaty.type];
   const assess = Engine.assessTreatyOffer(state, meId, draftTreaty.partnerId, draftTreaty.type, draftTreaty.compensation, draftTreaty.stance || 'AYE');
   const assessCol = assess.accept ? TEAL : assess.score >= 6 ? AMBER : RED;
@@ -236,16 +237,19 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
     <div class="incoming-deals">
       ${incomingOffers.map(o => {
         const def = TREATY_TYPE_MAP[o.type];
-        const from = state.blocs[o.proposerId];
+        const from = state.blocs[o.countered?o.partnerId:o.proposerId];
         const pick = treatyResponses[o.id] || '';
         return `
           <div class="p1-treaty-row" style="--t-col:${AMBER}">
             <div class="p1-contract-top">
-              <span>${from.name} offers ${def.name}</span>
-              <span class="mono" style="color:${TEAL}">${o.compensation ? `+${o.compensation} TR` : 'Mutual'} · ${def.duration}T</span>
+              <span>${from.name} ${o.countered?'counters':'offers'} ${def.name}</span>
+              <span class="mono" style="color:${TEAL}">${o.compensation ? `${o.countered?'−':'+'}${o.compensation} TR` : 'Mutual'} · ${o.duration||def.duration}T</span>
             </div>
-            <div class="p1-meta-note">${def.summary}</div>
-            <div style="display:flex;gap:6px;margin-top:4px">
+            <div class="p1-meta-note">${o.straitId?passageTerms(state,o,state.turn+1):def.summary}
+            ${o.countered?`<br>Original offer · ${escapeHTML(state.passageHistory.find(e=>e.id===o.id)?.price)} TR / ${escapeHTML(state.passageHistory.find(e=>e.id===o.id)?.duration)} turns. Final reply required.`:''}</div>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:4px">
+              ${o.straitId&&!o.countered&&state.turn+1+o.duration<=state.maxTurns?[3,5].filter(n=>n!==o.compensation).map(n=>`<button class="p1-choice-btn" data-treaty-resp="${o.id}:COUNTER_${n}" aria-pressed="${pick==='COUNTER_'+n}">Counter · ${n} TR</button>`).join(''):''}
+              ${o.straitId&&!o.countered?[1,2,3].filter(n=>n!==o.duration&&state.turn+1+n<=state.maxTurns).map(n=>`<button class="p1-choice-btn" data-treaty-resp="${o.id}:TERM_${n}" aria-pressed="${pick==='TERM_'+n}">Counter · ${n}T</button>`).join(''):''}
               <button data-treaty-resp="${o.id}:ACCEPT" class="p1-choice-btn" aria-pressed="${pick === 'ACCEPT'}">Accept terms</button>
               <button data-treaty-resp="${o.id}:DECLINE" class="p1-choice-btn" aria-pressed="${pick === 'DECLINE'}">Decline</button>
             </div>
@@ -263,12 +267,13 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
           <span>${def.name} · ${other.name}</span>
           <span class="mono" style="color:${def.color}">Expires Turn ${t.expiresTurn}</span>
         </div>
-        <div class="p1-meta-note">${def.summary}</div>
+        <div class="p1-meta-note">${t.straitId?`+1 TR/turn on contracts crossing ${STRAIT_MAP[t.straitId].title} · T${t.startTurn}–${t.expiresTurn}`:def.summary}</div>
         <div class="p1-meta-note" style="color:#FFB4A6">${def.breachSummary}</div>
       </div>`;
   }).join('') : `<div class="p1-meta-note">No active treaties. Choose New offer to propose an agreement.</div>`;
 
-  const canOffer = draftTreaty.partnerId && draftTreaty.partnerId !== meId && me.stats.treasury >= draftTreaty.compensation && assess.label !== 'Already active' && (draftTreaty.type !== 'VOTE_COMMITMENT' || Boolean(state.congress?.floorMotion));
+  const negotiated=partnerIsHuman&&state.simulation===2&&draftTreaty.type==='PASSAGE';
+  const canOffer = (!negotiated||state.turn+1+(draftTreaty.duration||2)<=state.maxTurns)&&draftTreaty.partnerId && draftTreaty.partnerId !== meId && me.stats.treasury >= draftTreaty.compensation && assess.label !== 'Already active' && (draftTreaty.type !== 'VOTE_COMMITMENT' || Boolean(state.congress?.floorMotion));
 
   return `
     <div class="p1-grid-2">
@@ -286,6 +291,7 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
           <h3>Treaties</h3>
           <span class="mono p1-meta-note">Reliability <strong style="color:${rel >= 75 ? TEAL : rel >= 55 ? AMBER : RED}">${rel}%</strong></span>
         </div>
+        ${ledger(state)}
         <div class="treaty-tabs" role="group" aria-label="Treaty views">
           ${[['INBOX',`Inbox (${inboxCount})`],['OFFER','New offer'],['ACTIVE',`Active (${activeTreaties.length})`]].map(([id,name])=>
             `<button data-treaty-panel="${id}" aria-pressed="${tab===id}">${name}</button>`).join('')}
@@ -296,7 +302,7 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
           <div class="p1-field-row">
             <span class="p1-field-label">Partner</span>
             <game-dropdown id="p1-treaty-partner" class="p1-select" aria-label="Treaty partner">
-              ${BLOCS_DEF.filter(b => b.id !== meId).map(b => `<option value="${b.id}" ${draftTreaty.partnerId === b.id ? 'selected' : ''}>${b.code} · ${b.name} (${b.home})</option>`).join('')}
+              ${BLOCS_DEF.filter(b => b.id !== meId).map(b => `<option value="${b.id}" ${draftTreaty.partnerId === b.id ? 'selected' : ''}>${b.code} · ${b.name} (${b.home} · ${state.humanIds?.includes(b.id)?'Human':'AI'})</option>`).join('')}
             </game-dropdown>
           </div>
           <div class="p1-field-row">
@@ -312,7 +318,9 @@ export function renderPortsTreatiesPane(state, stagedPortProject, draftTreaty, s
               <span class="p1-field-label">Pledged vote</span>
               ${['AYE', 'NAY'].map(st => `<button class="p1-choice-btn mono" data-p1-tstance="${st}" aria-pressed="${(draftTreaty.stance || 'AYE') === st}">${st}</button>`).join('')}
             </div>` : ''}
-          <div class="p1-meta-note">${tDef.summary} ${tDef.breachSummary}</div>
+          ${negotiated?`<div class="p1-field-row"><span>Passage</span><game-dropdown class="p1-select" id="passage-lane" aria-label="Passage">${Object.values(STRAIT_MAP).map(l=>`<option value="${l.id}" ${l.id===(draftTreaty.straitId||state.blocs[draftTreaty.partnerId].homeId)?'selected':''}>${l.title}</option>`).join('')}</game-dropdown>
+          ${[1,2,3].map(n=>`<button class="p1-choice-btn" data-duration="${n}" aria-pressed="${(draftTreaty.duration||2)===n}">${n}T</button>`).join('')}</div>
+          <p>${passageTerms(state,draftTreaty,state.turn+2)} Last proposal T${state.maxTurns-1-(draftTreaty.duration||2)}.</p>`:`<div class="p1-meta-note">${tDef.summary} ${tDef.breachSummary}</div>`}
           <div class="p1-assess-box" style="--a-col:${partnerIsHuman ? BLUE : assessCol}">
             ${partnerIsHuman
               ? `<strong>Human chair:</strong> Proposal will be sent for ${state.blocs[draftTreaty.partnerId].name} to accept or decline next turn.`
@@ -546,4 +554,10 @@ export function renderDebriefVictorySummary(state) {
       ${rows}
       ${obj ? `<div class="mono" style="font-size:10.5px;color:${meta.secondaryDone ? TEAL : '#9AA3B8'}">Secondary Objective (${obj.name}): ${meta.secondaryDone ? 'COMPLETED' : 'Not completed'}</div>` : ''}
     </div>`;
+}
+
+function passageTerms(s,t,start){
+ const id=t.straitId||s.blocs[t.partnerId].homeId;
+ const def=TREATY_TYPE_MAP.PASSAGE;
+ return `${STRAIT_MAP[id].title} · ${s.straits[id].status} · T${start}–${start+(t.duration||2)-1}. Reply by T${start-1}. +1 TR per turn on contracts using this passage. ${s.blocs[t.proposerId||s.humanId].name} pays ${t.compensation} TR on acceptance. Either side blocking this route or sanctioning the other loses ${def.breachCred} credibility and ${def.breachInf} influence. Other nations can still close the route.`;
 }

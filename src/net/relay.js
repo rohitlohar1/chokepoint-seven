@@ -17,7 +17,7 @@ export class RelayClient {
     this.generation=0;this.stopped=true;this.queue=Promise.resolve();
     this.leaveOnPageHide=()=>this.leaveRoom();
   }
-  connect(url,join) {
+  prepare(url,join) {
     this.disconnect();
     const base=new URL(url,globalThis.location?.href);
     if(!['http:','https:'].includes(base.protocol))throw new Error('VITE_RELAY_URL must be the Go API HTTPS URL.');
@@ -25,20 +25,37 @@ export class RelayClient {
     this.url=new URL('/room',base).href;
     this.join={...join};this.session=this.sessionId();this.stopped=false;
     this.historyLength=0;this.chatCursor=0;this.revision=0;this.retries=0;this.ready=false;this.welcomed=false;this.leaveSent=false;
-    globalThis.addEventListener?.('pagehide',this.leaveOnPageHide);
     this.controller=new AbortController();this.queue=Promise.resolve();
+  }
+  async authenticate(generation) {
+    let {data,error}=await this.supabase.auth.getSession();
+    if(error)throw error;
+    if(!data.session) {
+      const captchaToken=this.captchaSiteKey?await turnstileToken(this.captchaSiteKey,this.controller.signal):undefined;
+      ({data,error}=await this.supabase.auth.signInAnonymously({options:{captchaToken}}));
+      if(error)throw error;
+    }
+    if(!this.active(generation))return;
+    this.userToken=data.session.access_token;
+  }
+  async preview(url,roomId,type='PREVIEW_ROOM',nationId) {
+    this.prepare(url,{roomId});
+    const generation=this.generation;
+    try {
+      await this.authenticate(generation);
+      if(this.active(generation))return await this.request({type,nationId},generation);
+    } finally {
+      if(this.active(generation))this.disconnect();
+    }
+  }
+  connect(url,join) {
+    this.prepare(url,join);
+    globalThis.addEventListener?.('pagehide',this.leaveOnPageHide);
     const generation=this.generation;
     this.onStatus('CONNECTING');
     this.enqueue(async()=>{
-      let {data,error}=await this.supabase.auth.getSession();
-      if(error)throw error;
-      if(!data.session) {
-        const captchaToken=this.captchaSiteKey?await turnstileToken(this.captchaSiteKey,this.controller.signal):undefined;
-        ({data,error}=await this.supabase.auth.signInAnonymously({options:{captchaToken}}));
-        if(error)throw error;
-      }
+      await this.authenticate(generation);
       if(!this.active(generation))return;
-      this.userToken=data.session.access_token;
       await this.welcome(generation);
       if(!this.active(generation))return;
       this.channel=this.supabase.channel(`room:${this.join.roomId}:${this.session}`)
@@ -91,6 +108,8 @@ export class RelayClient {
     if(!result||!this.active(generation))return;
     if(!Array.isArray(result.history)||result.historyFrom!==this.historyLength||!result.room||result.revision<this.revision)throw new Error('Relay replay is incomplete; reconnect.');
     this.ready=true;
+    result.room.receipt=result.receipt;
+    result.room.acceptedAt=result.acceptedAt;
     // Initialize a match before replaying if the start notification was missed.
     await this.emit(result.room);
     for(const entry of result.history) {
@@ -145,7 +164,7 @@ export class RelayClient {
   failed(error,generation) {
     this.onError(error.message||'Relay connection failed');
     if(error.status===401)Promise.resolve(this.supabase.auth.signOut?.({scope:'local'})).catch(()=>{});
-    if(error.fatal||[401,403,410].includes(error.status)||error.code==='SEAT_REPLACED') {this.disconnect();return;}
+    if((!this.welcomed&&[400,404,409].includes(error.status))||error.fatal||[401,403,410].includes(error.status)||error.code==='SEAT_REPLACED') {this.disconnect();return;}
     // A rejected order may still have been committed before a lost response.
     // Read the saved state before allowing the UI to submit anything again.
     this.ready=false;this.onStatus('CONNECTING');this.refreshQueued=false;
@@ -178,7 +197,7 @@ export class RelayClient {
     this.stopped=true;this.ready=false;this.generation++;this.refreshQueued=false;
     this.controller?.abort();this.timers.clearTimeout(this.retry);this.timers.clearTimeout(this.heartbeat);
     if(this.channel)Promise.resolve(this.supabase.removeChannel(this.channel)).catch(()=>{});
-    this.channel=null;this.onStatus('DISCONNECTED');
+    this.channel=null;this.onStatus?.('DISCONNECTED');
   }
 }
 

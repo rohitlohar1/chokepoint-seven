@@ -556,3 +556,77 @@ func TestPhase3SubmissionValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestRoomIntentPreviewAndReadyCheck(t *testing.T) {
+	s := testServer(newMemoryStore())
+	denied := func(m Envelope, user string) {
+		t.Helper()
+		if _, err := s.command(context.Background(), m, user, "ip"); err == nil {
+			t.Fatalf("unexpected success for %s %s", m.Type, user)
+		}
+	}
+	a, b := settings("PRC"), settings("EAR")
+	a.Intent = "HOST"
+	b.Intent = "JOIN"
+	preview := Envelope{Type: "PREVIEW_ROOM", RoomID: a.RoomID, SessionID: b.SessionID}
+	denied(b, "user-b")
+	denied(preview, "user-b")
+	host := call(t, s, a, "user-a")
+	if call(t, s, a, "user-a")["token"] != host["token"] {
+		t.Fatal("lost host reply created a new seat")
+	}
+	denied(a, "user-b")
+	info := call(t, s, preview, "user-b")
+	if info["ownNation"] != "" || info["difficulty"] != "Hardcore" || info["occupied"].([]string)[0] != "PRC" || len(info) != 8 {
+		t.Fatalf("unsafe or incomplete preview: %v", info)
+	}
+	if call(t, s, preview, "user-a")["ownNation"] != "PRC" {
+		t.Fatal("seat recovery missing")
+	}
+	a.Token = host["token"].(string)
+	b.Token = call(t, s, b, "user-b")["token"].(string)
+	a.Rules, b.Rules = nil, nil
+	start := a
+	start.Type = "START_GAME"
+	denied(start, "user-a")
+	a.Type, b.Type = "SET_READY", "SET_READY"
+	a.Ready, b.Ready = true, true
+	call(t, s, a, "user-a")
+	denied(start, "user-a")
+	call(t, s, b, "user-b")
+	b.Ready = false
+	call(t, s, b, "user-b")
+	denied(start, "user-a")
+	b.Ready = true
+	call(t, s, b, "user-b")
+	call(t, s, start, "user-a")
+	denied(b, "user-b")
+	denied(preview, "user-c")
+	if call(t, s, preview, "user-b")["ownNation"] != "EAR" {
+		t.Fatal("lost active seat")
+	}
+}
+
+func TestAtomicPrivateOrders(t *testing.T) {
+	s := testServer(newMemoryStore())
+	a := joinPlayer(t, s, "PRC", "user-a")
+	b := joinPlayer(t, s, "EAR", "user-b")
+	a.Type = "START_GAME"
+	call(t, s, a, "user-a")
+	a.Type, a.Turn, a.Phase, a.NationID, a.Submission = "SUBMIT_TURN", 1, "ORDERS", "PRC", plan("PRC")
+	a.CovertOp = &CovertOrder{OpType: "INVALID"}
+	if _, err := s.command(context.Background(), a, "user-a", "ip"); err == nil {
+		t.Fatal("accepted invalid operation")
+	}
+	a.CovertOp = &CovertOrder{OpType: "SURVEILLANCE", TargetID: "EAR"}
+	owner, _ := json.Marshal(call(t, s, a, "user-a"))
+	other, _ := json.Marshal(call(t, s, b, "user-b"))
+	if !strings.Contains(string(owner), "SURVEILLANCE") || strings.Contains(string(other), "SURVEILLANCE") {
+		t.Fatal("private order missing or visible to rival")
+	}
+	a.Type = "SUBMIT_COVERT"
+	a.CovertOp = &CovertOrder{OpType: "COUNTERINTEL"}
+	if _, err := s.command(context.Background(), a, "user-a", "ip"); err == nil {
+		t.Fatal("modified locked orders")
+	}
+}

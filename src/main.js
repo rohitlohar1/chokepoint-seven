@@ -1,3 +1,4 @@
+import {budget,publicRecap,ledger} from './ui/briefing.js';
 import { colors, crest } from './ui/identity.js';
 import './ui/dropdown.js';
 import { createFieldGuide } from './ui/first-turn.js';
@@ -13,7 +14,7 @@ import './styles/atlas.css';
 import { SEA_COLORS, layoutPins, syncChart } from './ui/atlas.js';
 import { operationsNav, turnBar, updateDesk, setDeskView, nextDecision } from './ui/strategy-desk.js';
 import {RoomHub, playerName, friendStandings, turnStandingsView} from './ui/room-hub.js';
-import {escapeHTML, connectionLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
+import {escapeHTML, connectionLabel, relayDeadline, countdownLabel, relayReadiness, relayRoomView, relayConnectionView} from './ui/relay-room.js';
 import {
   renderContractSvgArcs, renderPortMapPins, renderContractsPane, renderPortsTreatiesPane,
   renderVictoryMandatePane, renderStagedEconomicSummary, renderAftermathLedger, renderDebriefVictorySummary
@@ -41,6 +42,7 @@ import { Engine } from "./game/engine.js";
 // =========================================================================
 const Sound = (() => {
   let ctx = null, muted = false;
+  try{muted=localStorage.getItem('chokepoint-muted')==='true';}catch{}
   function tone(freq, dur, type, vol) {
     if (muted) return;
     if (!ctx) try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
@@ -67,7 +69,7 @@ const Sound = (() => {
     fusion: () => { tone(523, 0.08, 'sine', 0.04); setTimeout(() => tone(659, 0.09, 'sine', 0.04), 55); setTimeout(() => tone(784, 0.13, 'sine', 0.04), 110); },
     confirm: () => { tone(440, 0.065, 'sine', 0.035); setTimeout(() => tone(660, 0.09, 'sine', 0.035), 55); },
     alert: () => { tone(320, 0.1, 'sawtooth', 0.03); setTimeout(() => tone(260, 0.14, 'sawtooth', 0.03), 90); },
-    toggle: () => { muted = !muted; },
+    toggle: () => { muted = !muted;try{localStorage.setItem('chokepoint-muted',String(muted));}catch{} },
     isMuted: () => muted
   };
 })();
@@ -87,7 +89,7 @@ const UI = {
   lobbyIdx: 6, lobbyStep: 'BLOC', activeMinistryTab: 'treasury', resTab: 'BRIEFING',
   cabinetDraft: { treasury: 'TR_VOGEL', defense: 'DF_VANCE', intel: 'IN_MORO', foreign: 'FA_OKAFOR' },
   difficulty: 'Standard', mode: 'SOLO', seedInput: String(crypto.getRandomValues(new Uint32Array(1))[0] || 20261208),
-  roomCode: newRelayRoomCode(), displayName:'', cadence: '24H', savedMeta: null, state: null, showTour: false,
+  roomIntent:'HOST', roomPreview:null, roomCode: newRelayRoomCode(), displayName:'', cadence: '24H', savedMeta: null, state: null, showTour: false,
   cableOptKey: 'B', pickedOrders: ['pact', 'escort'], selectedStrait: 'malacca', selectedRival: 'EAR',
   redPhonePick: null, ult: false, stake: 10, intent: 'HONOUR', defconPreview: null, resTierIdx: 0, summitVote: 'AYE', debriefTurn: 1,
   congressSubTab: 'FLOOR', doctrineSubTab: 'DOCTRINES',
@@ -131,6 +133,7 @@ const UI = {
 
 function resetPhase1Drafts(state) {
   if (!state) return;
+  UI.inspected=null;UI.inspectedNation=null;UI.dismissedRisk=null;UI.pinnedLane=null;
   const me = state.blocs[state.humanId];
   const originId = me?.homePortId || 'SIN';
   const destId = PORTS_DEF.find(p => p.id !== originId)?.id || 'ROT';
@@ -171,7 +174,7 @@ function disposeScreenGlobes() {
 }
 
 const fieldGuide=createFieldGuide(UI,patchTableScreen);
-const cinema=createCinema(UI,Sound,render,disposeScreenGlobes);
+const cinema=createCinema(UI,Sound,render,disposeScreenGlobes,{storage:Storage,newRelayRoomCode,previewRoom,refreshSeats,rejoinRoom:connectRoom});
 let relay=null, relayRoomMarkup='';
 let relayToastQueue=[],relayToastTimer=null;
 function queueRelayToast(message) {
@@ -194,6 +197,7 @@ const roomHub=new RoomHub({
   onNotice:queueRelayToast
 });
 function syncRelaySocial() {
+  if(UI.matchState)roomHub.context={turn:UI.matchState.turn,lane:UI.inspected||UI.selectedStrait};
   if(!UI.room)return;
   roomHub.setRoom(UI.room,UI.playerId,UI.matchState);roomHub.setStatus(UI.relayStatus);
   document.querySelectorAll('[data-relay-player-name]').forEach(label=>{const player=UI.room.players.find(p=>p.nationId===label.dataset.relayPlayerName);label.textContent=player?playerName(player):'AI';});
@@ -206,21 +210,26 @@ function newRelayRoomCode() {
   return 'ROOM-'+Array.from(crypto.getRandomValues(new Uint8Array(4)),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase();
 }
 function setPlayerView(id,state=UI.matchState) {
-  UI.localNationId=id;UI.state=Engine.viewFor(state,id);
+  UI.localNationId=id;UI.state=Engine.viewFor(state,id);UI.summitVote='AYE';
   UI.selectedStrait=UI.state.blocs[id].homeId;UI.selectedRival=id==='EAR'?'NAU':'EAR';
-  UI.pickedOrders=['pact','escort'];UI.cableOptKey='B';UI.redPhonePick=null;UI.purgeRequested=false;
+  UI.ult=false;UI.stake=10;UI.intent='HONOUR';UI.defconPreview=null;UI.inspected=null;UI.inspectedNation=null;UI.pinnedLane=null;UI.dismissedRisk=null;UI.pickedOrders=['pact','escort'];UI.cableOptKey='B';UI.redPhonePick=null;UI.purgeRequested=false;
   resetPhase1Drafts(UI.state);
 }
 function applyEntry(entry) {
+  const own=entry.submissions?.[UI.localNationId];
+  (UI.personalLog??=[]).push(`T${entry.turn} · ${entry.phase} · ${own?(own.vote||own.orders?.join(' + ')||'Hold'):'AI substitution'}`);
   if(!UI.matchState)throw new Error('Match is not initialized');
   UI.matchState=entry.phase==='VOTE'?Engine.resolveMatchVote(UI.matchState,entry.submissions):Engine.resolveMatch(UI.matchState,entry.submissions);
 }
+function nextOrdersDue(room) {
+  return UI.matchState.phase==='RESOLUTION'&&room.phase==='ORDERS'&&room.currentTurn>UI.matchState.turn;
+}
 function initialiseRoomMatch(room) {
-  UI.matchState=Engine.createMatch(room.seed,room.players,room.difficulty,'RELAY',{maxTurns:room.maxTurns||15,scenarioId:room.scenarioId||'STANDARD'});
+  UI.matchState=Engine.createMatch(room.seed,room.players,room.difficulty,'RELAY',{maxTurns:room.maxTurns||15,simulation:room.simulation||1,scenarioId:room.scenarioId||'STANDARD'});
 }
 function showRelayRoom() {
   const room=UI.room;if(!room)return;
-  const markup=relayRoomView(room,{playerId:UI.playerId,status:UI.relayStatus,starting:UI.relayStarting,error:UI.relayError});
+  const markup=relayRoomView({...room,packLabel:room.rulesHash===UI.baseRulesHash?'Standard rules':'Custom rules'},{playerId:UI.playerId,status:UI.relayStatus,starting:UI.relayStarting,error:UI.relayError});
   if(MOUNTED_SCREEN!=='RELAY_ROOM'||relayRoomMarkup!==markup) {
     const focusedAction=$('app').contains(document.activeElement)?document.activeElement.dataset.act:null;
     $('app').innerHTML=markup;
@@ -238,41 +247,157 @@ function patchRelayConnection() {
   const label=$('room-connection');if(label)label.textContent=connectionLabel(UI.relayStatus);
   label?.closest('[data-connection]')?.setAttribute('data-connection',connectionLabel(UI.relayStatus));
   const error=$('relay-error');if(error){error.textContent=UI.relayError;error.hidden=!UI.relayError;}
+  const edit=$('relay-edit');if(edit)edit.hidden=UI.relayStatus!=='DISCONNECTED';
   const retry=$('relay-retry');if(retry)retry.hidden=UI.relayStatus!=='DISCONNECTED';
 }
+const relayConfig={supabaseURL:import.meta.env.VITE_SUPABASE_URL,supabaseKey:import.meta.env.VITE_SUPABASE_ANON_KEY,captchaSiteKey:import.meta.env.VITE_TURNSTILE_SITE_KEY};
+const relayURL=import.meta.env.VITE_RELAY_URL||'http://localhost:8080';
+let submissionInFlight=null;
+let deadline=null,clockTick,refreshingClock=false;
+
+function rememberRoom(room) {
+  const me=room.players.find(p=>p.playerId===UI.playerId);
+  if(!me)return;
+  try{
+    const key='chokepoint-recent';
+    const recent=JSON.parse(localStorage.getItem(key)||'[]');
+    const entry={roomCode:room.roomId,nationId:me.nationId,seed:room.seed,difficulty:room.difficulty,cadence:room.cadence,turn:room.currentTurn,phase:room.phase,status:room.status,deadline:room.turnDeadlineMs,submitted:me.submitted,updated:Date.now()};
+    localStorage.setItem(key,JSON.stringify([entry,...recent.filter(r=>r.roomCode!==room.roomId)].slice(0,8)));
+    localStorage.setItem('chokepoint-last-room',JSON.stringify(entry));
+  }catch{}
+}
+function receiveRoom(room) {
+  if(UI.room!==room)deadline=relayDeadline(room);
+  const rematchChanged=JSON.stringify(UI.room?.rematch)!==JSON.stringify(room.rematch);
+  UI.room=room;
+  if(room.players.find(p=>p.playerId===UI.playerId)?.submitted)clearDraft();
+  if(rematchChanged&&document.querySelector('dialog[open] [data-act="rematch"]')&&UI.state?.phase==='DEBRIEF')showResult();
+  rememberRoom(room);
+  refreshingClock=false;
+}
+
+function clockExpired() {
+  return deadline && performance.now()>=deadline.endsAt;
+}
+
+function refreshClock() {
+  if(!deadline||!relay?.ready||refreshingClock||UI.state?.mode!=='RELAY')return;
+  refreshingClock=true;
+  syncRelayControls();
+  relay.sync();
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden&&UI.room?.status==='ACTIVE')refreshClock();
+});
+
+function updateClock() {
+  clearTimeout(clockTick);
+  const clock=$('relay-clock');
+  if(!clock||!deadline)return;
+  const remaining=deadline.endsAt-performance.now();
+  clock.textContent=remaining<=0?`RESOLVING TURN ${UI.room.currentTurn}…`:`${countdownLabel(remaining)} LEFT · ${deadline.local}`;
+  clock.dataset.urgent=remaining<=30000;
+  if(remaining<=0){
+    if(!refreshingClock)refreshClock();
+    return;
+  }
+  clockTick=setTimeout(updateClock,Math.min(1000,remaining));
+}
+
+async function refreshSeats(){
+  const notice=$('availability');
+  if(!notice||document.hidden){if(notice)setTimeout(refreshSeats,7000);return;}
+  try{
+    const preview=await new RelayClient(relayConfig).preview(relayURL,UI.roomCode);
+    if(!notice.isConnected)return;
+    if(preview.ownNation){UI.roomPreview=preview;UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===preview.ownNation);cinema.invite();render();return;}
+    if(JSON.stringify(preview)!==JSON.stringify(UI.roomPreview)){
+      UI.roomPreview=preview;
+      if(preview.occupied.includes(BLOCS_DEF[UI.lobbyIdx].id))UI.lobbyIdx=BLOCS_DEF.findIndex(b=>!preview.occupied.includes(b.id));
+      render();return;
+    }
+    notice.textContent='Seats checked · Continue to reserve for 90 seconds.';
+  }catch(e){if(notice.isConnected)notice.textContent=e.message;}
+  if(notice.isConnected)setTimeout(refreshSeats,7000);
+}
+async function reserveNation(){
+  const button=document.querySelector('[data-act="go-cabinet"],[data-act="extend-hold"]');
+  if(!button||button.disabled)return;
+  const nation=BLOCS_DEF[UI.lobbyIdx].id;
+  button.disabled=true;
+  try {
+    await new RelayClient(relayConfig).preview(relayURL,UI.roomCode,'RESERVE',nation);
+    if(!button.isConnected||nation!==BLOCS_DEF[UI.lobbyIdx].id)return;
+    UI.holdUntil=UI.roomPreview?.simulation===2?Date.now()+90000:null;
+    UI.lobbyStep='CABINET';render();
+  }catch(err){
+    if(!button.isConnected)return;
+    UI.lobbyStep='BLOC';UI.roomPreview=null;cinema.invite();render();previewRoom();showToast(err.message);
+  }finally{button.disabled=false;}
+}
+async function previewRoom() {
+  const code=$('relay-room'),button=document.querySelector('[data-scene="proceed"]'),error=$('preview-error');
+  if(button.disabled)return;
+  button.disabled=true;button.textContent='Finding room…';code.readOnly=true;error.hidden=true;
+  try {
+    const preview=await new RelayClient(relayConfig).preview(relayURL,UI.roomCode);
+    if(!code.isConnected)return;
+    if(preview?.roomId!==UI.roomCode||!Array.isArray(preview.occupied))throw new Error('Could not verify this room. Check the code and try again.');
+    const index=BLOCS_DEF.findIndex(b=>preview.ownNation?b.id===preview.ownNation:!preview.occupied.includes(b.id));
+    if(index<0)throw new Error('No available nations in this room.');
+    const editingName=document.activeElement===$('relay-name');
+    const suggested=BLOCS_DEF.findIndex(b=>b.id===UI.preferredNext&&!preview.occupied.includes(b.id));
+    UI.roomPreview=preview;UI.lobbyIdx=suggested>=0&&!preview.ownNation?suggested:index;UI.preferredNext=null;render();
+    if(editingName)$('relay-name')?.focus();
+    else document.querySelector('[data-scene="proceed"]')?.focus({preventScroll:true});
+  } catch(err) {
+    error.textContent=err.message;error.hidden=false;
+    button.disabled=false;button.textContent='Find room →';code.readOnly=false;
+    if(code.isConnected)code.focus();
+  }
+}
 function connectRoom() {
+  submissionInFlight=null;UI.relayLocked=false;deadline=null;refreshingClock=false;clearTimeout(clockTick);
   if(import.meta.env.PROD&&!import.meta.env.VITE_RELAY_URL)throw new Error('Set VITE_RELAY_URL to your Go API HTTPS URL in the frontend build environment.');
   const nationId=BLOCS_DEF[UI.lobbyIdx].id;
   if(!/^[A-Z0-9-]{1,40}$/.test(UI.roomCode))throw new Error('Use 1–40 letters, numbers, or hyphens for the room code');
-  UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;UI.relayError='';UI.relayStarting=false;
+  UI.seatReplaced=false;UI.localNationId=nationId;UI.state=null;UI.room=null;UI.matchState=null;UI.relayError='';UI.relayStarting=false;
   if(roomHub.room?.roomId!==UI.roomCode)roomHub.reset();
   const key='chokepoint-seat:'+UI.roomCode+':'+nationId;
   let token='';try{token=localStorage.getItem(key)||'';}catch{}
   relay?.disconnect();
   relay=new RelayClient({
-    supabaseURL:import.meta.env.VITE_SUPABASE_URL,supabaseKey:import.meta.env.VITE_SUPABASE_ANON_KEY,captchaSiteKey:import.meta.env.VITE_TURNSTILE_SITE_KEY,
+    ...relayConfig,
     onStatus(status){UI.relayStatus=status;roomHub.setStatus(status);if(status==='CONNECTED')UI.relayError='';if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();syncRelayControls();},
-    onError(message){UI.relayError=message;showToast(message);if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();},
+    onError(message){
+      if(message.includes('another tab')){UI.seatReplaced=true;clearDraft();showBook('Read-only seat','<p>Control moved to another tab. Continue there. This tab cannot submit changes.</p><button data-act="home">Return home</button>');}
+      UI.relayError=message;showToast(message);if(UI.room?.status==='WAITING')showRelayRoom();else patchRelayConnection();},
     onMessage(msg){
       if(msg.type==='WELCOME') {
-        UI.matchState=null;
+        UI.matchState=null;UI.personalLog=[];
         UI.displayName=msg.room.players.find(p=>p.playerId===msg.playerId)?.displayName||UI.displayName;
         try{localStorage.setItem('chokepoint-display-name',UI.displayName);localStorage.setItem(key,msg.token);localStorage.setItem('chokepoint-last-room',JSON.stringify({roomCode:UI.roomCode,nationId,seed:msg.room.seed,difficulty:msg.room.difficulty,cadence:msg.room.cadence}));}catch{showToast('Reconnect credentials could not be saved; keep this tab open');}
-        applyExternalData(msg.rules);UI.playerId=msg.playerId;UI.room=msg.room;
+        applyExternalData(msg.rules);UI.playerId=msg.playerId;msg.room.receipt=msg.receipt;msg.room.acceptedAt=msg.acceptedAt;receiveRoom(msg.room);
         roomHub.setRoom(msg.room,msg.playerId,null);roomHub.addMessages(msg.chat||[],{initial:true});
         if(msg.room.status!=='WAITING') {
           initialiseRoomMatch(msg.room);for(const entry of msg.history)applyEntry(entry);
-          if(UI.matchState.phase==='RESOLUTION'&&msg.room.phase==='ORDERS'&&msg.room.currentTurn>UI.matchState.turn)UI.matchState=Engine.beginMatchTurn(UI.matchState);
+          if(msg.history.length&&msg.room.simulation===2){
+            const last=msg.history.at(-1);
+            relay.send({type:'HASH_ACK',turn:last.turn,phase:last.phase,nationId,stateHash:Engine.computeStateHash(UI.matchState)});
+          }
+          if(nextOrdersDue(msg.room))UI.matchState=Engine.beginMatchTurn(UI.matchState);
           setPlayerView(nationId);UI.relayLocked=msg.room.players.find(p=>p.nationId===nationId)?.submitted||false;
-          render();syncRelayControls();
+          restoreDraft();render();syncRelayControls();
+          if(msg.history.length||UI.relayLocked)showRoomLog('Since you left');
         }else showRelayRoom();
       }else if(msg.type==='ROOM_STATE') {
-        UI.room=msg;
+        receiveRoom(msg);
         if(msg.status==='WAITING'){showRelayRoom();return;}
         if(!UI.matchState){initialiseRoomMatch(msg);setPlayerView(nationId);render();}
         UI.relayLocked=msg.players.find(p=>p.nationId===nationId)?.submitted||false;syncRelayControls();syncRelaySocial();
       }else if(msg.type==='TURN_READY') {
-        applyEntry(msg.entry);setPlayerView(nationId);UI.relayLocked=false;UI.resTierIdx=0;UI.resTab='BRIEFING';render();
+        document.querySelector('dialog.logbook')?.close();
+        clearDraft();applyEntry(msg.entry);setPlayerView(nationId);UI.relayLocked=false;UI.resTierIdx=0;UI.resTab='BRIEFING';render();
         if(msg.entry.phase==='ORDERS'){const leaders=friendStandings(UI.room,UI.matchState).filter(p=>p.rank===1);queueRelayToast(`Turn ${msg.entry.turn}: ${leaders.map(p=>p.name).join(' & ')} ${leaders.length>1?'share the crown':'leads the friends’ table'}. ${Math.round(leaders[0]?.power||0)} power.`);}
         relay.send({type:'HASH_ACK',turn:msg.entry.turn,phase:msg.entry.phase,nationId,stateHash:Engine.computeStateHash(UI.matchState)});
       }else if(msg.type==='ROOM_CHAT') {
@@ -281,53 +406,209 @@ function connectRoom() {
         UI.relayCovertOps=msg.ops;
         if(UI.state?.phase==='TABLE'&&UI.tableTab==='CAMPAIGN')patchTableScreen();
       }else if(msg.type==='DESYNC_ALERT') {
-        showToast(msg.message);relay.disconnect();showRelayRecovery();
+        const ref=UI.room.currentTurn+'-'+UI.room.phase;
+        if(UI.rebuild!==UI.roomCode+ref){UI.rebuild=UI.roomCode+ref;saveDraft();connectRoom();return;}
+        relay.disconnect();UI.relayError='Replay mismatch · '+ref;showRelayRecovery();
       }
     }
   });
   UI.relayStatus='CONNECTING';showRelayConnection();
-  relay.connect(import.meta.env.VITE_RELAY_URL||'http://localhost:8080',{roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,maxTurns:UI.campaignTurns,scenarioId:UI.scenarioId,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
+  relay.connect(relayURL,{simulation:2,pauseOnMiss:UI.cadence==='2M'&&!!UI.pauseOnMiss,intent:UI.roomIntent,roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,maxTurns:UI.campaignTurns,scenarioId:UI.scenarioId,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
+}
+function showBook(title,body){
+  document.querySelector('dialog.logbook')?.close();
+  const dlg=document.createElement('dialog');
+  dlg.className='logbook';dlg.setAttribute('aria-label',title);
+  dlg.innerHTML=`<form method="dialog"><button autofocus>Close ×</button></form><h2>${escapeHTML(title)}</h2>${body}`;
+  dlg.addEventListener('close',()=>dlg.remove(),{once:true});
+  document.body.append(dlg);dlg.showModal();return dlg;
+}
+roomHub.openRecord=ref=>{
+  const s=UI.matchState;
+  const vote=s?.publicVotes?.find(v=>'T'+v.turn===ref);
+  if(vote){showBook('Summit · '+ref,`<p>${escapeHTML(vote.title)} · ${vote.passed?'Passed':'Rejected'} · ${vote.aye} aye / ${vote.nay} nay</p>`);return;}
+  const deal=s?.passageHistory?.find(e=>e.id===ref&&e.result.startsWith('Accepted'));
+  if(!deal){roomHub.setError('No published record in this game.');return;}
+  showBook('Published treaty · '+ref,`<p>${escapeHTML(STRAIT_MAP[deal.route].title)} · ${escapeHTML(BLOC_MAP[deal.from].name)} → ${escapeHTML(BLOC_MAP[deal.to].name)} · ${escapeHTML(deal.result)}</p>`);
+};
+roomHub.openRoute=(id,turn)=>{
+  const s=UI.matchState,index=STRAITS_DEF.findIndex(l=>l.id===id);
+  if(!s||index<0||turn<1||turn>s.turn)return;
+  const history=s.straitHistory[index];
+  const status=({o:'Open',b:'Blockaded',e:'Escorted',c:'Contested'})[history[turn-1]];
+  showBook(STRAIT_MAP[id].title,`<p>Start of T${turn} · ${status}</p><p>Now · ${escapeHTML(s.straits[id].status)} · ${s.straits[id].trade} trade</p>`);
+};
+function sinceLast(s){
+  const recent=(s.chronicle||[]).slice(-3).map(e=>`<p>T${escapeHTML(e.turn)} · ${escapeHTML(e.title)}</p>`).join('');
+  const due=s.treaties.filter(t=>[t.partnerId,t.proposerId].includes(s.humanId)&&t.expiresTurn<=s.turn+2).map(t=>`<p>${escapeHTML(t.type)} ends T${t.expiresTurn}</p>`).join('');
+  const changed=STRAITS_DEF.filter((l,i)=>s.straitHistory[i].length>1&&s.straitHistory[i].at(-1)!==s.straitHistory[i].at(-2)).map(l=>l.title+' · '+s.straits[l.id].status);
+  return `<p>${escapeHTML(s.blocs[s.humanId].name)} · T${s.turn}/${s.maxTurns} · ${escapeHTML(s.phase)}</p>${recent}${due}<p>${escapeHTML(changed.join(' / '))}</p>${ledger(s)}`;
+}
+function showRoomLog(title='Room log'){
+  const r=UI.room,s=UI.state,me=r.players.find(p=>p.playerId===UI.playerId);
+  const receipt=r.receipt;
+  const noteKey='note:'+UI.playerId;
+  const log=UI.personalLog||[];
+  const dlg=showBook(title,`<p>${escapeHTML(me.displayName)} · ${escapeHTML(BLOC_MAP[me.nationId].name)} · ${escapeHTML(r.phase)} T${r.currentTurn}</p>
+    ${receipt?`<p>Confirmed ${escapeHTML(new Date(r.acceptedAt).toLocaleString())} · ${escapeHTML(receipt.vote||receipt.orders?.join(' + ')||'Hold')} ${escapeHTML(receipt.straitId)}</p>`:`<p>${r.status==='COMPLETE'?'Match complete':me.retired?'Retired':r.paused?'Clock paused':'Awaiting your decision'}</p>`}
+    ${sinceLast(s)}
+    <details><summary>Decision history · ${log.length}</summary>${log.map(line=>`<p>${escapeHTML(line)}</p>`).join('')}</details>
+    <label>Private note for this tab<textarea maxlength="600"></textarea></label>
+    <p>${r.turnDeadlineMs?'Due '+escapeHTML(new Date(r.turnDeadlineMs).toLocaleString()):'No active deadline'}. Leaving preserves your seat until the room expires.</p>
+    <button data-act="home">Leave for now</button>
+    ${r.status==='ACTIVE'&&!me.retired?'<button data-act="retire">Retire permanently</button>':''}`);
+  const field=dlg.querySelector('textarea');
+  try{field.value=sessionStorage.getItem(noteKey)||'';}catch{}
+  field.oninput=()=>{try{sessionStorage.setItem(noteKey,field.value);}catch{}};
+}
+function showResult(){
+  const s=UI.state,m=UI.room?.rematch;
+  const controls=s.mode!=='RELAY'?'<button data-act="new-round" data-mode="FRESH">Fresh seed</button><button data-act="new-round" data-mode="ROTATE">Rotate nations</button>':
+    m?`<p>${m.mode==='ROTATE'?'Same seed · Rotate nations':'Fresh seed'} · ${m.players.length} opted in. ${m.creator===UI.playerId?'Open the next table after two accept.':'Wait for the organizer to open the next table.'}</p>
+    <button data-act="rematch" data-mode="${m.players.includes(UI.playerId)?'DECLINE':m.mode}">${m.players.includes(UI.playerId)?'Withdraw':'Opt in'}</button>
+    ${m.players.length>=2&&m.players.includes(UI.playerId)?'<button data-act="new-round">Open next table</button>':''}`:
+    '<button data-act="rematch" data-mode="FRESH">Propose fresh seed</button><button data-act="rematch" data-mode="ROTATE">Propose rotation</button>';
+  showBook('Campaign record',`<p>${escapeHTML(publicRecap(s))}</p><button data-act="copy-recap">Copy public recap</button>${controls}<button data-act="home">Lobby</button>`);
+}
+function nextGame(mode){
+  const s=UI.state,r=UI.room,m=r?.rematch;
+  const online=s.mode==='RELAY';
+  const ids=online?r.players.filter(p=>m.players.includes(p.playerId)).map(p=>p.nationId):s.seating||[s.humanId];
+  const rotate=(m?.mode||mode)==='ROTATE';
+  const next=rotate?(ids.length>1?ids[(ids.indexOf(s.humanId)+1)%ids.length]:BLOCS_DEF[(BLOCS_DEF.findIndex(b=>b.id===s.humanId)+1)%BLOCS_DEF.length].id):s.humanId;
+  UI.seedInput=String(rotate?s.seed:crypto.getRandomValues(new Uint32Array(1))[0]||1);
+  UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===next);UI.campaignTurns=s.maxTurns;UI.difficulty=s.difficulty;UI.scenarioId=s.scenarioId;
+  UI.lobbyStep='BLOC';UI.matchState=null;UI.state=null;UI.room=null;UI.roomPreview=null;UI.matchSubmissions={};UI.handover=null;UI.debriefTab='REPLAY';
+  if(online){
+    relay.disconnect();relay=null;roomHub.reset();deadline=null;clearTimeout(clockTick);
+    UI.roomIntent=m.creator===UI.playerId?'HOST':'JOIN';UI.roomCode=m.code;UI.cadence=r.cadence;
+    if(UI.roomIntent==='JOIN'){UI.preferredNext=next;cinema.invite();render();previewRoom();return;}
+  }
+  if(s.mode==='HOTSEAT'&&rotate){
+    const names={};ids.forEach((id,i)=>names[ids[(i+1)%ids.length]]=s.seatNames?.[id]||id);UI.seatNames=names;
+  }
+  cinema.restart();render();
 }
 function showRelayRecovery() {
   showRelayConnection(true);
 }
+const draftKeys=['cableOptKey','pickedOrders','selectedStrait','selectedRival','redPhonePick','ult','stake','intent','summitVote','congressVote','treatyResponses','purgeRequested',...Object.keys(UI).filter(k=>k.startsWith('staged'))];
+function draftKey(){return 'chokepoint-draft:'+UI.playerId;}
+function clearDraft(){try{sessionStorage.removeItem(draftKey());}catch{}}
+function saveDraft(){
+  const s=UI.state,r=UI.room;
+  if(!s||s.mode!=='RELAY'||!r||UI.relayLocked||!['TABLE','SUMMIT','CABLE'].includes(s.phase)||r.currentTurn!==s.turn||UI.seatReplaced)return;
+  try{sessionStorage.setItem(draftKey(),JSON.stringify({phase:s.phase,turn:s.turn,room:r.roomId,seat:s.humanId,fields:Object.fromEntries(draftKeys.map(k=>[k,UI[k]]))}));}catch{}
+}
+function restoreDraft(){
+  if(UI.relayLocked){clearDraft();return;}
+  try{
+    const d=JSON.parse(sessionStorage.getItem(draftKey()));
+    if(!d||d.turn!==UI.room.currentTurn||d.room!==UI.roomCode||d.seat!==UI.localNationId||(d.phase==='SUMMIT')!==(UI.room.phase==='VOTE')){clearDraft();return;}
+    if(d.phase==='TABLE')UI.state=Engine.previewCable(UI.matchState,d.seat,d.fields.cableOptKey);
+    if(d.phase==='SUMMIT')UI.state=Engine.advanceAfterResolution(UI.state);
+    for(const key of draftKeys)if(Object.hasOwn(d.fields,key))UI[key]=d.fields[key];
+  }catch{clearDraft();}
+}
+window.addEventListener('pagehide',saveDraft);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)saveDraft();});
+document.addEventListener('click',()=>queueMicrotask(saveDraft));
+function submitPhase(phase,submission,covertOp) {
+  saveDraft();
+  if(UI.relayLocked||submissionInFlight)return;
+  if(refreshingClock||clockExpired()||!relay?.ready||UI.room.phase!==phase||UI.room.currentTurn!==UI.state.turn)throw new Error('Wait for the room to sync before submitting.');
+  const request=relay.send({type:'SUBMIT_TURN',turn:UI.state.turn,phase,nationId:UI.localNationId,submission,covertOp});
+  submissionInFlight=request;
+  syncRelayControls();
+  request.finally(()=>{
+    if(submissionInFlight!==request)return;
+    submissionInFlight=null;
+    syncRelayControls();
+  });
+}
 function syncRelayControls() {
   if(UI.state?.mode!=='RELAY')return;
-  const room=UI.room,pending=UI.relayLocked||UI.relayStatus!=='CONNECTED';
+  const room=UI.room;
+  const waitingForSync=refreshingClock||clockExpired();
+  const me=room?.players.find(p=>p.playerId===UI.playerId);
+  const pending=!!room?.paused||!!me?.retired||!!submissionInFlight||UI.relayLocked||UI.relayStatus!=='CONNECTED'||!!waitingForSync;
   for(const action of ['seal-transmit','confirm-vote']) {
     const button=document.querySelector(`[data-act="${action}"]`);
-    if(button){button.disabled=pending;button.textContent=pending?(UI.relayLocked?'ORDERS LOCKED · WAITING FOR PLAYERS':'RECONNECTING…'):(action==='seal-transmit'?'SEAL AND TRANSMIT':'CONFIRM VOTE');}
+    if(!button)continue;
+    const vote=action==='confirm-vote';
+    button.disabled=pending;
+    button.setAttribute('aria-busy',String(!!submissionInFlight||!!waitingForSync));
+    if(me?.retired)button.textContent='RETIRED · AI CONTROL';
+    else if(room?.paused)button.textContent='CLOCK PAUSED';
+    else if(UI.relayStatus!=='CONNECTED')button.textContent='RECONNECTING…';
+    else if(waitingForSync)button.textContent=clockExpired()?'RESOLVING…':'CHECKING DEADLINE…';
+    else if(UI.relayLocked)button.textContent=(vote?'VOTE':'ORDERS')+' LOCKED · WAITING FOR PLAYERS';
+    else if(submissionInFlight)button.textContent=`SENDING TURN ${UI.state.turn} ${vote?'VOTE':'ORDERS'}…`;
+    else button.textContent=vote?'CONFIRM VOTE':button.closest('.film.review')?'SEAL AND TRANSMIT':'REVIEW ALL DECISIONS';
   }
   const header=$('app').querySelector('header');if(!header)return;
   let status=$('relay-status');if(!status){status=document.createElement('div');status.id='relay-status';status.className='relay-match-status mono';status.setAttribute('role','status');header.insertAdjacentElement('afterend',status);}
-  const waiting=(room?.players||[]).filter(p=>!p.submitted).map(playerName);
+  const waiting=(room?.players||[]).filter(p=>!p.retired&&!p.submitted).map(playerName);
   const reporting=UI.state.phase==='RESOLUTION';
   const stage=room?.phase==='VOTE'?'SUMMIT':(reporting?'NEXT TURN ':'TURN ')+(room?.currentTurn||1);
-  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span><span class="relay-match-locks">${room?.status==='COMPLETE'?'MATCH COMPLETE':stage+' · '+(room?.players.filter(p=>p.submitted).length||0)+' / '+(room?.players.length||0)+' LOCKED'}${room?.status==='ACTIVE'&&waiting.length?' · WAITING ON '+escapeHTML(waiting.join(', ')):''}</span><button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>`;
+  const markup=`<span class="relay-match-room"><span class="relay-connection" data-connection="${connectionLabel(UI.relayStatus)}"><i aria-hidden="true"></i>RELAY ${connectionLabel(UI.relayStatus)}</span><span>ROOM ${escapeHTML(UI.roomCode)}</span></span>${deadline?'<span role="timer" aria-live="off" id="relay-clock"></span>':''}<span class="relay-match-locks">${room?.status==='COMPLETE'?'MATCH COMPLETE':stage+' · '+(room?.players.filter(p=>p.submitted).length||0)+' / '+(room?.players.length||0)+' LOCKED'}${room?.status==='ACTIVE'&&waiting.length?' · WAITING ON '+escapeHTML(waiting.join(', ')):''}</span>${room?.paused&&!me?.retired?'<button class="social-trigger" data-act="resume-clock">RESUME CLOCK</button>':''}<button class="social-trigger" data-act="room-log">${room?.receipt?'RECEIPT':'ROOM LOG'}</button><button data-act="toggle-room-hub" class="social-trigger mono" aria-controls="room-hub" aria-expanded="false">CHAT & PLAYERS <span data-hub-unread hidden></span></button>`;
   if(status.dataset.markup!==markup){
     status.innerHTML=markup;
     status.dataset.markup=markup;
   }
+  updateClock();
   const edit=document.querySelector('.film.review [data-scene="orders"]');
   if(edit)edit.disabled=pending;
   roomHub.refreshTriggers();
 }
 function handover(id,stage) {
+  UI.showTutorial=false;renderTourModal();document.querySelectorAll('.transition-ghost').forEach(el=>el.remove());
+  clearTimeout(TOAST_T);$('toast-box')?.classList.remove('show');
+  fieldGuide.reset();disposeScreenGlobes();document.querySelectorAll('dialog[open]').forEach(el=>el.close());
   UI.handover={id,stage};UI.state=null;MOUNTED_SCREEN='HANDOVER';
-  $('app').innerHTML=handoverView(BLOC_MAP[id],UI.matchState.turn,stage);
+  $('app').innerHTML=handoverView(BLOC_MAP[id],UI.matchState?.turn||1,stage,UI.seatNames?.[id]);
+  document.querySelector('[data-act="accept-handover"]')?.focus();
 }
 function localSubmit(plan,phase='ORDERS') {
   UI.matchSubmissions[UI.localNationId]=plan;
-  const next=UI.matchState.humanIds.find(id=>!UI.matchSubmissions[id]);
+  const next=seatOrder().find(id=>!UI.matchSubmissions[id]);
   if(next){handover(next,phase);return;}
   UI.matchState=phase==='VOTE'?Engine.resolveMatchVote(UI.matchState,UI.matchSubmissions):Engine.resolveMatch(UI.matchState,UI.matchSubmissions);
-  UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);UI.resTierIdx=0;UI.resTab='BRIEFING';Storage.save(UI.matchState);if(phase==='VOTE'){handover(UI.matchState.humanIds[0],'ORDERS');return;}render();
+  UI.matchSubmissions={};UI.resTierIdx=0;UI.resTab='BRIEFING';Storage.save(UI.matchState);
+  if(phase==='VOTE'){handover(seatOrder()[0],'ORDERS');return;}
+  publicRound();
 }
+function seatOrder(){return UI.matchState.seating||UI.matchState.humanIds;}
+function publicRound(){
+  const s=UI.matchState;
+  UI.state=null;UI.handover={stage:'PUBLIC'};
+  const rows=Object.values(s.straits).map(l=>`<p>${escapeHTML(l.title)} · ${escapeHTML(l.status)} · ${l.trade} trade</p>`).join('');
+  $('app').innerHTML=`<div class="film"><main class="report"><label>Turn ${s.turn} · Public report</label><h1>World trade</h1>${rows}<button class="primary" data-act="read-private">Private reports →</button></main></div>`;
+}
+function cabinetHandoff(){
+  const id=UI.hotseatIds.find(n=>!UI.privateDrafts[n]);
+  UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===id);
+  UI.cabinetDraft=Object.fromEntries(MINISTRIES_DEF.map(m=>[m.id,m.chars[0].id]));
+  handover(id,'CABINET');
+}
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden||UI.mode!=='HOTSEAT'||UI.handover)return;
+  if(UI.privateDrafts&&UI.lobbyStep==='CABINET'&&!UI.state){
+    handover(BLOCS_DEF[UI.lobbyIdx].id,'CABINET');return;
+  }
+  if(UI.state&&UI.state.phase!=='DEBRIEF'){
+    UI.coveredView=UI.state;
+    handover(UI.localNationId,'RESUME');
+  }
+});
 function restoreSave(saved) {
   UI.pickedOrders=[];UI.redPhonePick=null;UI.ult=false;UI.cableOptKey='B';UI.resTierIdx=0;
   Storage.applyRules(saved.rules);UI.state=saved.state;UI.mode=UI.state.mode;UI.matchSubmissions={};
-  if(UI.mode==='HOTSEAT'){UI.matchState=saved.state;setPlayerView(saved.state.humanIds[0]);}
-  UI.selectedStrait=UI.state.blocs[UI.state.humanId].homeId;UI.selectedRival=UI.state.humanId==='EAR'?'NAU':'EAR';resetPhase1Drafts(UI.state);MOUNTED_SCREEN='';render();
+  if(UI.mode==='HOTSEAT'){
+    UI.mode='HOTSEAT';UI.matchState=saved.state;UI.seatNames=saved.state.seatNames||{};
+    cinema.resume();handover(seatOrder()[0],saved.state.phase==='RESOLUTION'?'REPORT':'ORDERS');return;
+  }
+  UI.selectedStrait=UI.state.blocs[UI.state.humanId].homeId;UI.selectedRival=UI.state.humanId==='EAR'?'NAU':'EAR';resetPhase1Drafts(UI.state);MOUNTED_SCREEN='';render();if(UI.state.maxTurns>15)showBook('Campaign briefing',sinceLast(UI.state));
 }
 
 function showToast(msg) {
@@ -347,7 +628,7 @@ function transitionScreen(mountFn, patchFn) {
   let ghost = null;
   if (hadContent) {
     ghost = document.createElement('div');
-    ghost.className = 'transition-ghost';
+    ghost.className = 'transition-ghost';ghost.inert=true;ghost.setAttribute('aria-hidden','true');
     ghost.style.opacity = '1';
     ghost.style.transform = 'perspective(1400px) translateZ(0px) rotateX(0deg) scale(1)';
     ghost.style.filter = 'blur(0px)';
@@ -765,7 +1046,7 @@ function mountTableShell() {
           </div>
 
           <div style="margin-top:auto;display:flex;flex-direction:column;gap:5px;flex:none;padding-top:6px;border-top:1px solid #1E263A">
-            <button data-act="seal-transmit" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="height:46px;background:#FF5436;color:#070A12"><span>Confirm end turn</span><span aria-hidden="true">→</span></button>
+            <button data-act="seal-transmit" ${UI.coachActive ? 'data-coach-focus="true"' : ''} class="cta-btn" style="height:46px;background:#FF5436;color:#070A12"><span>${UI.coachActive?'Confirm end turn':'Review all decisions'}</span><span aria-hidden="true">→</span></button>
             <span class="mono" style="font-size:9.5px;color:#9AA3B8;display:flex;justify-content:space-between"><span>SEED ${s.seed}</span><span>GRAPH ${s.decisionGraph.length} NODES</span></span>
           </div>
         </aside>
@@ -939,7 +1220,7 @@ function patchTableScreen() {
   const ownContracts = (s.contracts || []).filter(c => c.ownerId === s.humanId);
   const conc = Engine.getConcentration(s, s.humanId);
   const myTreaties = Engine.activeTreatiesFor(s, s.humanId);
-  const incomingOffers = (s.treatyOffers || []).filter(o => o.partnerId === s.humanId);
+  const incomingOffers = (s.treatyOffers || []).filter(o => (o.respondent||o.partnerId) === s.humanId);
   const activeHolders = Object.values(s.victory?.holds || {}).filter(h => h.count > 0).length;
 
   if ($('tab-badge-orders')) $('tab-badge-orders').textContent = String(UI.pickedOrders.length);
@@ -975,7 +1256,7 @@ function patchTableScreen() {
   }
 
   // Map projection toggle: 2D Chart vs 3D WebGL Globe
-  const is3D = UI.mapViewMode === '3D';
+  const is3D = UI.mapViewMode === '3D'&&!UI.light;
   if ($('table-2d-stage')) $('table-2d-stage').style.display = is3D ? 'none' : 'block';
   if ($('table-3d-stage')) $('table-3d-stage').style.display = is3D ? 'block' : 'none';
   const chart = $('table-2d-stage');
@@ -1405,6 +1686,7 @@ function mountDebriefShell() {
           <div class="mono" style="display:flex;gap:6px;font-size:11px;font-weight:600">
             <button data-act="open-tutorial" style="height:36px;padding:0 10px;border:1px solid #2FD6B5;color:#2FD6B5">? GUIDE</button>
             <button data-act="export" style="height:36px;padding:0 12px;border:1px solid #f7efdb">EXPORT</button>
+            <button data-act="record" class="relay-copy">RECAP & REMATCH</button>
             <button data-act="copy-seed" style="height:36px;padding:0 12px;border:1px solid #605449">SEED</button>
             <button data-act="home" class="cta-btn" style="width:auto;height:36px;padding:0 14px;background:#ff6838;color:#0e1214">NEW MATCH →</button>
           </div>
@@ -1583,7 +1865,11 @@ document.body.addEventListener('click', (e) => {
     if (d.orbit === 'reset') tableGlobe?.focusStrait(UI.selectedStrait);
     return;
   }
-  if (d.mapView) { Sound.click(); UI.mapViewMode = d.mapView; return patchTableScreen(); }
+  if (d.mapView) {
+    Sound.click();UI.mapViewMode=d.mapView;
+    try{localStorage.setItem('chokepoint-settings',JSON.stringify({still:UI.still,large:UI.large,light:UI.light,mapViewMode:UI.mapViewMode}));}catch{}
+    return patchTableScreen();
+  }
   if (d.slipTab) { Sound.click(); UI.slipTab = d.slipTab; return patchTableScreen(); }
   if (d.p2Csubtab) { Sound.click(); UI.congressSubTab = d.p2Csubtab; return patchTableScreen(); }
   if (d.p2Dsubtab) { Sound.click(); UI.doctrineSubTab = d.p2Dsubtab; return patchTableScreen(); }
@@ -1660,12 +1946,13 @@ document.body.addEventListener('click', (e) => {
   if (d.stagePort) { Sound.click(); UI.stagedPortProject = UI.stagedPortProject === d.stagePort ? null : d.stagePort; return patchTableScreen(); }
   if (d.p1Ttype) {
     Sound.click();
-    UI.draftTreaty.type = d.p1Ttype;
+    delete UI.draftTreaty.straitId;delete UI.draftTreaty.duration;UI.draftTreaty.type = d.p1Ttype;
     const def = TREATY_TYPE_MAP[d.p1Ttype];
     if (def && !def.allowedComp.includes(UI.draftTreaty.compensation)) UI.draftTreaty.compensation = def.defaultComp;
     if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty };
     return patchTableScreen();
   }
+  if(d.duration){UI.draftTreaty.duration=Number(d.duration);if(UI.stagedTreaty)UI.stagedTreaty={...UI.draftTreaty};return patchTableScreen();}
   if (d.p1Tcomp !== undefined) { Sound.click(); UI.draftTreaty.compensation = Number(d.p1Tcomp); if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
   if (d.p1Tstance) { Sound.click(); UI.draftTreaty.stance = d.p1Tstance; if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty }; return patchTableScreen(); }
   if (d.p2Cvote) { Sound.click(); UI.congressVote = d.p2Cvote; UI.ballotReviewed=true;
@@ -1767,31 +2054,96 @@ document.body.addEventListener('click', (e) => {
 
   try {
   switch (d.act) {
-    case 'home': fieldGuide.reset();cinema.home();Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
+    case 'home':
+      btn.closest('dialog')?.close();saveDraft();
+      if(UI.mode==='HOTSEAT'&&Object.keys(UI.matchSubmissions).length&&!confirm('Only completed rounds are saved. Leave and restart this round?'))break;
+      UI.privateDrafts=null;UI.coveredView=null;UI.seatNames={};clearTimeout(clockTick);deadline=null;fieldGuide.reset();cinema.home();Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
     case 'toggle-room-hub':if(!roomHub.open&&relay?.ready)relay.sync();roomHub.toggle();break;
+    case 'room-setup':
+      relay?.disconnect();relay=null;
+      UI.lobbyStep='BLOC';UI.roomPreview=null;cinema.invite();render();
+      if(UI.roomIntent==='JOIN')previewRoom();
+      break;
     case 'reconnect-room':connectRoom();break;
-    case 'new-relay-code':UI.roomCode=newRelayRoomCode();$('relay-room').value=UI.roomCode;showToast('New room code ready. Share the invite to gather your players.');break;
+    case 'new-relay-code':UI.roomCode=newRelayRoomCode();$('relay-room').value=UI.roomCode;showToast('New room code ready.');break;
     case 'create-relay-room': {
       const me=UI.room?.players.find(p=>p.playerId===UI.playerId);
       if(me?.cabinet)UI.cabinetDraft={...me.cabinet};
-      UI.roomCode=newRelayRoomCode();connectRoom();break;
+      UI.roomIntent='HOST';UI.roomCode=newRelayRoomCode();connectRoom();break;
     }
-    case 'resume-relay': {const saved=JSON.parse(localStorage.getItem('chokepoint-last-room')||'null');if(!saved||!/^[A-Z0-9-]{1,40}$/.test(saved.roomCode)||!BLOC_MAP[saved.nationId])throw new Error('No saved relay seat');UI.roomCode=saved.roomCode;UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===saved.nationId);UI.seedInput=String(saved.seed);UI.difficulty=saved.difficulty;UI.cadence=saved.cadence;UI.mode='RELAY';connectRoom();break;}
+    case 'resume-relay': {const saved=d.code?JSON.parse(localStorage.getItem('chokepoint-recent')||'[]').find(r=>r.roomCode===d.code):JSON.parse(localStorage.getItem('chokepoint-last-room')||'null');if(!saved||!/^[A-Z0-9-]{1,40}$/.test(saved.roomCode)||!BLOC_MAP[saved.nationId])throw new Error('No saved relay seat');UI.roomIntent='JOIN';UI.roomCode=saved.roomCode;UI.lobbyIdx=BLOCS_DEF.findIndex(b=>b.id===saved.nationId);UI.seedInput=String(saved.seed);UI.difficulty=saved.difficulty;UI.cadence=saved.cadence;UI.mode='RELAY';connectRoom();break;}
+    case 'room-log':showRoomLog();break;
+    case 'flag-chat':{
+      const message=roomHub.messages.find(m=>m.sequence===Number(d.seq)&&m.kind==='chat');
+      if(!message)break;
+      const dlg=showBook('Report a message',`<p>Save this report for the room organizer. It stays on your device until you share it.</p><textarea readonly></textarea><button data-act="download-report">Save report</button>`);
+      dlg.querySelector('textarea').value=[message.sentAt,message.name,message.nationId,message.text].join('\n');
+      break;
+    }
+    case 'download-report':{
+      const url=URL.createObjectURL(new Blob([btn.closest('dialog').querySelector('textarea').value],{type:'text/plain'}));
+      const a=document.createElement('a');a.href=url;a.download='room-report.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break;
+    }
+    case 'retire':
+      if(confirm('Retire permanently? Any sealed action stands. AI takes future turns.')){relay.send({type:'RETIRE'});btn.closest('dialog').close();}
+      break;
+    case 'record':showResult();break;
+    case 'copy-recap':{
+      const recap=publicRecap(UI.state);
+      const fallback=()=>{const box=document.createElement('textarea');box.readOnly=true;box.value=recap;btn.after(box);box.select();};
+      if(navigator.clipboard?.writeText)navigator.clipboard.writeText(recap).then(()=>btn.textContent='Recap copied',fallback);
+      else fallback();
+      break;
+    }
+    case 'rematch':relay.send({type:'REMATCH',intent:d.mode}).then(ok=>{if(ok&&UI.state?.phase==='DEBRIEF')showResult();});break;
+    case 'new-round':btn.closest('dialog').close();nextGame(d.mode);break;
+    case 'manage-seat':
+      if(confirm(`${d.command==='TRANSFER_HOST'?'Transfer hosting to':'Release the seat of'} ${BLOC_MAP[d.nation].name}?`))relay.send({type:d.command,nationId:d.nation});
+      break;
+    case 'edit-match':{
+      const r=UI.room;
+      const choices=(label,id,list,value)=>`<p>${label}</p><game-dropdown id="${id}" aria-label="${label}">${list.map(([k,name])=>`<option value="${k}" ${value===k?'selected':''}>${name}</option>`).join('')}</game-dropdown>`;
+      showBook('Match settings',choices('Timer','clock-choice',[['MANUAL','No timer'],['2M','Two minutes'],['1H','One hour'],['24H','24 hours']],r.cadence)+choices('Difficulty','difficulty-choice',['Standard','Hardcore','Chaos'].map(k=>[k,k]),r.difficulty)+`<p><label><input type="checkbox" id="pause-choice" ${r.pauseOnMiss?'checked':''}> Pause after two misses in live rooms</label></p><button data-act="update-match" data-rev="${r.revisionRules}">Save and reset readiness</button>`);
+      break;
+    }
+    case 'update-match':
+      relay.send({type:'SET_SETTINGS',revisionRules:Number(d.rev),cadence:$('clock-choice').value,difficulty:$('difficulty-choice').value,pauseOnMiss:$('pause-choice').checked});
+      btn.closest('dialog').close();break;
+    case 'resume-clock':relay.send({type:'RESUME_CLOCK'});break;
+    case 'toggle-ready': {
+      const seat=UI.room?.players.find(p=>p.playerId===UI.playerId);
+      if(!seat||!relay?.ready||UI.relayStarting)break;
+      relay.send({type:'SET_READY',revisionRules:UI.room.revisionRules,ready:!seat.ready});
+      break;
+    }
     case 'start-room': {
       if(UI.relayStarting)break;
       if(!relay?.ready||!UI.room)throw new Error('Reconnect to your room before starting.');
       const readiness=relayReadiness(UI.room,UI.playerId,UI.relayStatus);
       if(!readiness.canStart)throw new Error(readiness.note);
       UI.relayStarting=true;UI.relayError='';showRelayRoom();
-      relay.send({type:'START_GAME'}).finally(()=>{UI.relayStarting=false;if(UI.room?.status==='WAITING')showRelayRoom();});
+      relay.send({type:'START_GAME',revisionRules:UI.room.revisionRules}).finally(()=>{UI.relayStarting=false;if(UI.room?.status==='WAITING')showRelayRoom();});
       break;
     }
-    case 'accept-handover': {const h=UI.handover;if(!h)break;UI.handover=null;setPlayerView(h.id);if(h.stage==='VOTE')UI.state.phase='SUMMIT';render();break;}
+    case 'read-private':handover(seatOrder()[0],'REPORT');break;
+    case 'accept-handover': {const h=UI.handover;if(!h)break;UI.handover=null;
+      if(h.stage==='CABINET'){UI.lobbyStep='CABINET';cinema.cabinet();render();break;}
+      if(h.stage==='RESUME'){UI.state=UI.coveredView;UI.coveredView=null;render();break;}
+      setPlayerView(h.id);if(h.stage==='VOTE')UI.state.phase='SUMMIT';render();break;}
+    case 'extend-hold':reserveNation();break;
     case 'go-cabinet': {
       if(UI.mode==='RELAY'){UI.displayName=UI.displayName.trim().replace(/\s+/g,' ');if(Array.from(UI.displayName).length<2||Array.from(UI.displayName).length>24||/[\p{Cc}\p{Cf}]/u.test(UI.displayName)){$('relay-name')?.focus();throw new Error('Add your room name first: 2–24 characters.');}try{localStorage.setItem('chokepoint-display-name',UI.displayName);}catch{}}
+      if(UI.mode==='RELAY'&&UI.roomIntent==='JOIN'){reserveNation();break;}
+      if(UI.mode==='HOTSEAT'){
+        UI.seatNames=Object.fromEntries(UI.hotseatIds.map(id=>[id,$('seat-'+id)?.value.trim().replace(/[<>]/g,'')||BLOC_MAP[id].name]));
+        UI.privateDrafts=UI.privateCabinets?{}:null;
+        if(UI.privateDrafts){cabinetHandoff();break;}
+      }
       Sound.confirm(); UI.lobbyStep = 'CABINET'; render(); break;
     }
-    case 'back-bloc': Sound.click(); UI.lobbyStep = 'BLOC'; render(); break;
+    case 'back-bloc':
+      if(UI.mode==='RELAY'&&UI.roomIntent==='JOIN')new RelayClient(relayConfig).preview(relayURL,UI.roomCode,'RELEASE').catch(()=>{});
+      Sound.click(); UI.lobbyStep = 'BLOC'; render(); break;
     case 'rand-cabinet':
       Sound.click();
       MINISTRIES_DEF.forEach(m => { UI.cabinetDraft[m.id] = m.chars[Math.floor(Math.random() * m.chars.length)].id; });
@@ -1829,17 +2181,44 @@ document.body.addEventListener('click', (e) => {
     }
     case 'dismiss-coach': Sound.click(); UI.coachActive = false; MOUNTED_SCREEN = ''; render(); break;
     case 'rand-seed': Sound.click(); UI.seedInput = String(Math.floor(10000000 + Math.random() * 89999999)); $('input-seed').value = UI.seedInput; showToast('Seed: ' + UI.seedInput); break;
-    case 'copy-relay': {if(!UI.roomCode){$('relay-room')?.reportValidity();break;}const invite=new URL(location.href);invite.search='';invite.searchParams.set('room',UI.roomCode);copyTextSafe(invite.href);showToast('Copied relay room link');break;}
+    case 'copy-relay': {
+      const field=$('room-invite'),feedback=$('invite-feedback');
+      if(!field)break;
+      const manual=()=>{
+        if(!field.isConnected)return;
+        field.focus();
+        field.select();
+        feedback.textContent='Link selected. Use your device’s Copy command to share it.';
+      };
+      if(!navigator.clipboard?.writeText)manual();
+      else navigator.clipboard.writeText(field.value).then(()=>{
+        feedback.textContent='Invite link copied. Paste it into a message to your friends.';
+      },manual);
+      break;
+    }
     case 'import': $('file-import-lobby')?.click(); break;
     case 'load-data-json': $('file-data-json')?.click(); break;
-    case 'resume': {const saved=Storage.load();if(saved)restoreSave(saved);break;}
+    case 'duplicate':{
+      const name=prompt('Name this copy. The autosave stays separate.',d.slot?d.slot+' copy':'');
+      if(name){Storage.duplicate(name,d.slot);render();}
+      break;
+    }
+    case 'resume': {const saved=Storage.load(d.slot);if(saved)restoreSave(saved);break;}
     case 'launch': {
       Sound.confirm();
       UI.ult=false;
       const chosen = BLOCS_DEF[UI.lobbyIdx];
-      const opts = { maxTurns: UI.campaignTurns || 15, scenarioId: UI.scenarioId || 'STANDARD' };
+      const opts = { simulation:2,maxTurns: UI.campaignTurns || 15, scenarioId: UI.scenarioId || 'STANDARD' };
       if(UI.mode==='RELAY'){connectRoom();break;}
-      if(UI.mode==='HOTSEAT'){UI.matchState=Engine.createMatch(UI.seedInput,UI.hotseatIds.map(nationId=>({nationId,cabinet:{...UI.cabinetDraft}})),UI.difficulty,'HOTSEAT',opts);UI.matchSubmissions={};setPlayerView(UI.matchState.humanIds[0]);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
+      if(UI.mode==='HOTSEAT'){
+        if(UI.privateDrafts){
+          UI.privateDrafts[chosen.id]={...UI.cabinetDraft};
+          if(UI.hotseatIds.some(id=>!UI.privateDrafts[id])){cabinetHandoff();break;}
+        }
+        UI.matchState=Engine.createMatch(UI.seedInput,UI.hotseatIds.map(nationId=>({nationId,cabinet:{...(UI.privateDrafts?.[nationId]||UI.cabinetDraft)}})),UI.difficulty,'HOTSEAT',opts);
+        UI.matchState.seating=[...UI.hotseatIds];UI.matchState.seatNames={...UI.seatNames};UI.privateDrafts=null;
+        UI.matchSubmissions={};Storage.save(UI.matchState);handover(seatOrder()[0],'ORDERS');break;
+      }
       UI.state = Engine.createInitialState(UI.seedInput, chosen.id, UI.difficulty, 'SOLO', { ...UI.cabinetDraft }, opts);
       UI.cableOptKey = 'B'; UI.pickedOrders = []; UI.redPhonePick = null;
       UI.selectedStrait = chosen.homeId; UI.selectedRival = chosen.id === 'EAR' ? 'NAU' : 'EAR';
@@ -1890,28 +2269,23 @@ document.body.addEventListener('click', (e) => {
     case 'copy-seed': Sound.confirm(); copyTextSafe(`CHOKEPOINT SEED ${UI.state.seed} (${UI.state.difficulty}) // HASH ${UI.state.hash}`); showToast('Copied Seed Challenge'); break;
     case 'seal-transmit': {
       if(UI.state?.phase!=='TABLE')break;
-      const orderCostTotal=UI.pickedOrders.reduce((n,order)=>n+Engine.orderCost(UI.state,UI.state.humanId,order),0);
-      const contractCost=UI.stagedContract?(Engine.previewContract(UI.state,UI.state.humanId,UI.stagedContract)?.upfrontCost||0):0;
-      const portCost=UI.stagedPortProject?Engine.portUpgradeCost(UI.state,UI.state.humanId,UI.stagedPortProject):0;
-      const treatyCost=UI.stagedTreaty?UI.stagedTreaty.compensation:0;
-      const congressCost=UI.stagedCongressProposal?(CONGRESS_RESOLUTION_MAP[UI.stagedCongressProposal.type]?.cost||0):0;
-      const authCost=UI.stagedAuthorityAction?4:0;
-      const megaCost=UI.stagedMegaprojectAction?.kind==='CONTRIBUTE'?UI.stagedMegaprojectAction.amount:0;
-      const specCost=UI.stagedSpecialistAction?.kind==='RECRUIT'?(SPECIALIST_MAP[UI.stagedSpecialistAction.specialistId]?.recruitCost||4):0;
-      const researchCost=UI.stagedResearchAction?4:0;
-      const supplyCost=UI.stagedSupplyAction?.kind==='STOCKPILE'?3:0;
-      const shockCost=UI.stagedWorldShockAction?4:0;
-      const geoCost=UI.stagedGeoProjectAction?UI.stagedGeoProjectAction.amount:0;
-      const covertCost=(UI.stagedCovertAction&&UI.state.mode!=='RELAY')?(COVERT_OP_MAP[UI.stagedCovertAction.opType]?.cost||3):0;
-      const totalUpfront=orderCostTotal+contractCost+portCost+treatyCost+congressCost+authCost+megaCost+specCost+researchCost+supplyCost+shockCost+geoCost+covertCost;
-      if(totalUpfront>UI.state.blocs[UI.state.humanId].stats.treasury)throw new Error(`Not enough Treasury (${totalUpfront} TR needed for orders and staged deals)`);
+      if(!UI.coachActive&&!btn.closest('.film.review')){cinema.review();break;}
+      const {upfront,available}=budget(UI);
+      if(upfront>available)throw new Error(`Not enough Treasury (${upfront} TR needed)`);
       const plan={
         crisisChoice:UI.cableOptKey,orders:[...UI.pickedOrders],straitId:UI.selectedStrait,rivalId:UI.selectedRival,
         ult:UI.ult,stake:UI.stake,intent:UI.intent,redPhone:UI.redPhonePick,purge:Boolean(UI.purgeRequested)
       };
       if(UI.stagedContract)plan.contract={...UI.stagedContract};
       if(UI.stagedPortProject)plan.portProject=UI.stagedPortProject;
-      if(UI.stagedTreaty)plan.treatyProposal={...UI.stagedTreaty};
+      if(UI.stagedTreaty){
+        const tp={...UI.stagedTreaty};
+        if(tp.type==='PASSAGE'&&UI.state.simulation===2&&UI.state.humanIds?.includes(tp.partnerId)){
+          tp.duration??=2;tp.straitId??=UI.state.blocs[tp.partnerId].homeId;
+          if(UI.state.turn+1+tp.duration>UI.state.maxTurns)throw Error('The passage would end after this campaign. Change the duration or remove the offer.');
+        }else {delete tp.duration;delete tp.straitId;}
+        plan.treatyProposal=tp;
+      }
       if(Object.keys(UI.treatyResponses).length)plan.treatyResponses={...UI.treatyResponses};
       if(UI.stagedDoctrinePick)plan.doctrinePick={...UI.stagedDoctrinePick};
       if(UI.stagedCongressProposal)plan.congressProposal={...UI.stagedCongressProposal};
@@ -1927,9 +2301,7 @@ document.body.addEventListener('click', (e) => {
       if(UI.stagedLegacyAction)plan.legacyAction={...UI.stagedLegacyAction};
       if(UI.state.mode==='RELAY') {
         if(UI.relayLocked)break;Engine.validatePlan(plan,UI.localNationId);
-        // In Relay mode, covert ops go exclusively through the private server-sealed channel!
-        if(UI.stagedCovertAction)relay.send({type:'SUBMIT_COVERT',covertOp:{...UI.stagedCovertAction}});
-        relay.send({type:'SUBMIT_TURN',turn:UI.room.currentTurn,phase:'ORDERS',nationId:UI.localNationId,submission:plan});UI.relayLocked=true;syncRelayControls();break;
+        submitPhase('ORDERS',plan,UI.stagedCovertAction?{...UI.stagedCovertAction}:undefined);break;
       }
       if(UI.stagedCovertAction)plan.covertAction={...UI.stagedCovertAction};
       if(UI.state.mode==='HOTSEAT'){localSubmit(plan);break;}
@@ -1939,15 +2311,22 @@ document.body.addEventListener('click', (e) => {
     case 'continue-res': {
       if(UI.state?.phase!=='RESOLUTION')break;
       if(UI.state.mode==='HOTSEAT') {
-        if(getSummitTurns(UI.matchState.maxTurns||15).includes(UI.matchState.turn)){handover(UI.matchState.humanIds[0],'VOTE');break;}
-        if(UI.matchState.turn<(UI.matchState.maxTurns||15)){UI.matchState=Engine.beginMatchTurn(UI.matchState);Storage.save(UI.matchState);handover(UI.matchState.humanIds[0],'ORDERS');break;}
+        const following=seatOrder()[seatOrder().indexOf(UI.localNationId)+1];
+        if(following){handover(following,'REPORT');break;}
+        if(getSummitTurns(UI.matchState.maxTurns||15).includes(UI.matchState.turn)){handover(seatOrder()[0],'VOTE');break;}
+        if(UI.matchState.turn<(UI.matchState.maxTurns||15)){UI.matchState=Engine.beginMatchTurn(UI.matchState);Storage.save(UI.matchState);handover(seatOrder()[0],'ORDERS');break;}
+      }
+      // Advance the shared world before applying nation-specific information.
+      if(UI.state.mode==='RELAY'&&nextOrdersDue(UI.room)){
+        UI.matchState=Engine.beginMatchTurn(UI.matchState);
+        setPlayerView(UI.localNationId);render();break;
       }
       UI.state=Engine.advanceAfterResolution(UI.state);if(UI.state.phase==='DEBRIEF')UI.debriefTurn=UI.state.turn;
       if(UI.state.mode==='SOLO')Storage.save(UI.state);render();break;
     }
     case 'confirm-vote': {
       if(UI.state?.phase!=='SUMMIT')break;
-      if(UI.state.mode==='RELAY'){if(UI.relayLocked)break;relay.send({type:'SUBMIT_TURN',turn:UI.room.currentTurn,phase:'VOTE',nationId:UI.localNationId,submission:{vote:UI.summitVote==='ABSTAIN'?'OPEN':UI.summitVote}});UI.relayLocked=true;syncRelayControls();break;}
+      if(UI.state.mode==='RELAY'){submitPhase('VOTE',{vote:UI.summitVote==='ABSTAIN'?'OPEN':UI.summitVote});break;}
       if(UI.state.mode==='HOTSEAT'){localSubmit({vote:UI.summitVote==='ABSTAIN'?'OPEN':UI.summitVote},'VOTE');break;}
       UI.state=Engine.confirmSummitVote(UI.state,UI.summitVote);Storage.save(UI.state);render();break;
     }
@@ -1959,13 +2338,16 @@ document.body.addEventListener('click', (e) => {
 $('app').addEventListener('input', (e) => {
   const id = e.target.id;
   if (id === 'input-seed') UI.seedInput = e.target.value;
+  else if(id?.startsWith('seat-'))(UI.seatNames??={})[id.slice(5)]=e.target.value;
   else if (id === 'relay-name') { e.target.setCustomValidity(''); UI.displayName=e.target.value; }
   else if (id === 'relay-room') e.target.value = UI.roomCode = e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g,'').slice(0,40);
   else if (id === 'scrub') { UI.debriefTurn = Number(e.target.value); patchDebriefScreen(); }
 });
 
 $('app').addEventListener('change', async (e) => {
-  if (e.target.id === 'relay-cadence') UI.cadence = e.target.value;
+  if(e.target.id==='passage-lane'){UI.draftTreaty.straitId=e.target.value;if(UI.stagedTreaty)UI.stagedTreaty={...UI.draftTreaty};return patchTableScreen();}
+  if(e.target.id==='pause-misses')UI.pauseOnMiss=e.target.checked;
+  else if (e.target.id === 'relay-cadence'){UI.cadence=e.target.value;try{localStorage.setItem('chokepoint-cadence',UI.cadence);}catch{}render();}
   else if (e.target.id === 'p1-origin') {
     UI.draftContract.originId = e.target.value;
     if (UI.draftContract.destId === UI.draftContract.originId) {
@@ -1980,7 +2362,7 @@ $('app').addEventListener('change', async (e) => {
     patchTableScreen();
   }
   else if (e.target.id === 'p1-treaty-partner') {
-    UI.draftTreaty.partnerId = e.target.value;
+    delete UI.draftTreaty.straitId;UI.draftTreaty.partnerId = e.target.value;
     if (UI.stagedTreaty) UI.stagedTreaty = { ...UI.draftTreaty };
     patchTableScreen();
   }
@@ -2021,7 +2403,7 @@ $('app').addEventListener('change', async (e) => {
     try {
       if(f.size>MAX_SAVE_BYTES)throw new Error('Rules file is too large');
       const cfg = JSON.parse(await f.text());
-      if(applyExternalData(cfg)){repairCabinetDraft();MOUNTED_SCREEN="";render();showToast(`Loaded external JSON (${CRISIS_DECK.length} crises)`);}
+      if(applyExternalData(cfg)){UI.rulesLabel=Engine.computeStateHash(exportRules())===UI.baseRulesHash?'Standard rules':'Custom rules';repairCabinetDraft();MOUNTED_SCREEN="";render();showToast(`Loaded external JSON (${CRISIS_DECK.length} crises)`);}
     } catch(error) { showToast(error.message||'Invalid chokepoint-data.json'); }
   }
   else if (e.target.id === 'file-import-lobby') {
@@ -2083,17 +2465,25 @@ function repairCabinetDraft(){
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
-  try{UI.displayName=localStorage.getItem('chokepoint-display-name')||'';}catch{}
-  const roomParam=new URLSearchParams(location.search).get('room');if(roomParam&&/^[A-Z0-9-]{1,40}$/.test(roomParam)){UI.roomCode=roomParam;UI.mode='RELAY';}
+  UI.still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  try{
+    const settings=JSON.parse(localStorage.getItem('chokepoint-settings')||'{}');
+    for(const k of ['still','light','large'])if(typeof settings[k]==='boolean')UI[k]=settings[k];
+    if(settings.mapViewMode==='2D')UI.mapViewMode='2D';
+  }catch{}
+  try{UI.cadence=localStorage.getItem('chokepoint-cadence')||'24H';UI.displayName=localStorage.getItem('chokepoint-display-name')||'';}catch{}
+  const roomParam=new URLSearchParams(location.search).get('room');if(roomParam&&/^[A-Z0-9-]{1,40}$/.test(roomParam)){UI.roomIntent='JOIN';UI.roomCode=roomParam;UI.mode='RELAY';}
   try {
     const resp = await fetch('./chokepoint-data.json', { cache: 'no-store',signal:AbortSignal.timeout(3000) });
     if (resp.ok) { const cfg = await resp.json(); applyExternalData(cfg); }
   } catch {}
   repairCabinetDraft();
+  UI.baseRulesHash=Engine.computeStateHash(exportRules());
   const sv = Storage.load();
   if (sv && sv.state) UI.savedMeta = sv.state;
   if(UI.mode==='RELAY')cinema.invite();
   render();
+  if(UI.mode==='RELAY')previewRoom();
 
   // Delegated 3D tactile card tilt with specular sheen (respects reduced motion)
   if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {

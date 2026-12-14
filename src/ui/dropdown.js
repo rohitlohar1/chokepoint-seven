@@ -78,7 +78,15 @@ class GameDropdown extends HTMLElement {
     this.menu.showPopover();
     this.listeners = new AbortController();
     const signal = this.listeners.signal;
-    const dismiss = e => { if (e.target !== this.menu && this.open) this.menu.hidePopover(); };
+    const dismiss = e => {
+      if (e.target === this.menu || !this.open) return;
+      // A focus scroll can arrive after the menu has already been positioned.
+      if (e.type === 'scroll') {
+        const current = this.getBoundingClientRect();
+        if (current.top === rect.top && current.left === rect.left) return;
+      }
+      this.menu.hidePopover();
+    };
     window.addEventListener('resize',dismiss,{signal});
     window.addEventListener('scroll',dismiss,{signal,capture:true});
     this.highlight(this.selected);

@@ -57,6 +57,20 @@
 .relay-copy { width:100%; display:flex; align-items:center; justify-content:space-between; gap:14px; padding:13px 14px; min-height:44px; margin-top:18px; border:1px solid #ff995f; color:#ff995f; font-size:10px; font-weight:500; letter-spacing:.03em; }
 .relay-copy:hover { background:#ff995f12; }
 .relay-copy[hidden] { display:none; }
+.relay-share { margin:18px 0; padding:16px; border:1px solid #66503d; background:#191c1be6; }
+.relay-share-heading,.relay-share-controls { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.relay-share-heading { flex-wrap:wrap; color:#d2c8bc; font-size:11px; overflow-wrap:anywhere; }
+.relay-share-heading strong,.relay-share-heading label { color:#ffc08b; }
+.relay-share-controls { margin-top:12px; }
+.relay-share-controls input { flex:1; min-width:0; width:100%; box-sizing:border-box; height:44px; padding:0 12px; background:#0e1214; color:#f7efdb; border:1px solid #514b43; font-size:13px; user-select:all; }
+.relay-share-controls .relay-copy { margin:0; width:auto; background:#ff995f; color:#17120d; font-weight:700; }
+.relay-share-controls .relay-copy:hover { background:#ffb88f; }
+.relay-share-controls :focus-visible { outline:2px solid #ffd4ad; outline-offset:3px; }
+.relay-share p { margin:9px 0 0; font-size:13px; color:#cec8bc; }
+@media(max-width:620px) {
+  .relay-share-controls { flex-direction:column; align-items:stretch; }
+  .relay-share-controls input { flex:none; font-size:16px; }
+}
 .relay-settings { margin:0; padding:21px 0; display:flex; flex-direction:column; gap:15px; border-block:1px solid #413b33; }
 .relay-settings > div { display:flex; align-items:baseline; justify-content:space-between; gap:14px; }
 .relay-settings dt { color:#c5c1ba; font:500 9px 'IBM Plex Mono',monospace; letter-spacing:.05em; }
@@ -122,3 +136,6 @@
 .relay-page .relay-start:enabled:hover {background:#f7efdb}
 .relay-connection[data-connection="CONNECTED"] i,.relay-seat-status[data-online="true"] i {color:#a9d69b}
 .relay-page .relay-room-code {overflow-wrap:anywhere}
+
+#relay-clock { font-variant-numeric:tabular-nums; color:#e4c796 }
+#relay-clock[data-urgent="true"] { color:#ffa48d; font-weight:700 }

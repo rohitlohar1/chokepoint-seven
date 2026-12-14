@@ -28,6 +28,11 @@ export function validateState(input, crisisIds = CRISIS_DECK.map(c=>c.id), minis
   const s=structuredClone(input), integer=(v,lo,hi)=>Number.isInteger(v)&&v>=lo&&v<=hi;
   const maxT=s.maxTurns;
   if(!CAMPAIGN_PRESET_MAP[maxT]||!integer(s.seed,1,Number.MAX_SAFE_INTEGER)||!integer(s.rng,0,4294967295)||!integer(s.turn,1,maxT)||!['CABLE','TABLE','RESOLUTION','SUMMIT','DEBRIEF'].includes(s.phase)||!['SOLO','HOTSEAT','RELAY'].includes(s.mode)||!['Standard','Hardcore','Chaos'].includes(s.difficulty)||!BLOC_MAP[s.humanId]||!integer(s.tension,0,100)||!integer(s.prevTension,0,100))bad();
+  const idsOK=(ids,set)=>Array.isArray(ids)&&Array.isArray(set)&&ids.length===set.length&&new Set(ids).size===ids.length&&ids.every(id=>set.includes(id));
+  if(s.seating&&!idsOK(s.seating,s.humanIds))bad();
+  if(s.simulation!==undefined&&s.simulation!==2)bad();
+  if(s.sharedSeats&&(!idsOK(s.sharedSeats,s.humanIds)||!idsOK(s.sharedRoutes,[...new Set(s.sharedSeats.map(id=>BLOC_MAP[id]?.homeId))])))bad();
+  if(s.canals&&(s.scenarioId!=='TWO_CANALS'||maxT!==15||!integer(s.canals.peak,0,60)||!integer(s.canals.restored,0,6)||![true,false,null].includes(s.canals.relief)))bad();
   if(!s.blocs||Object.keys(s.blocs).length!==BLOCS_DEF.length||!s.straits||Object.keys(s.straits).length!==STRAITS_DEF.length)bad();
   for(const def of BLOCS_DEF) {
     const b=s.blocs[def.id];if(!b||b.id!==def.id||!b.stats||!integer(b.power,0,10000)||!Array.isArray(b.pacts)||b.pacts.some(id=>!BLOC_MAP[id])||!b.grudges||Object.entries(b.grudges).some(([id,n])=>!BLOC_MAP[id]||!integer(n,0,100000)))bad();
@@ -74,7 +79,8 @@ export function validateState(input, crisisIds = CRISIS_DECK.map(c=>c.id), minis
     if(!vh||(vh.track!==null&&!['TRADE','DIPLOMACY','SECURITY','INFLUENCE'].includes(vh.track))||!integer(vh.count,0,5))bad();
   }
   if(!arrayOf(s.treaties,t=>t&&text(t.id)&&TREATY_TYPE_MAP[t.type]&&BLOC_MAP[t.proposerId]&&BLOC_MAP[t.partnerId]&&t.proposerId!==t.partnerId&&integer(t.compensation,0,20)&&integer(t.startTurn,1,maxT)&&integer(t.expiresTurn,2,maxT+10)&&t.status==='ACTIVE',80))bad();
-  if(!arrayOf(s.treatyOffers,o=>o&&text(o.id)&&TREATY_TYPE_MAP[o.type]&&BLOC_MAP[o.proposerId]&&BLOC_MAP[o.partnerId]&&o.proposerId!==o.partnerId&&integer(o.compensation,0,20)&&integer(o.createdTurn,1,maxT),40)||!integer(s.nextTreatySeq,1,10000))bad();
+  if(s.passageHistory&&!arrayOf(s.passageHistory,e=>e&&text(e.id)&&text(e.result)&&integer(e.turn,1,maxT)&&BLOC_MAP[e.from]&&BLOC_MAP[e.to]&&STRAIT_MAP[e.route]&&integer(e.duration,1,3)&&[0,3,5].includes(e.price),800))bad();
+  if(!arrayOf(s.treatyOffers,o=>o&&/^OF\d{1,6}$/.test(o.id)&&(!o.straitId||(STRAIT_MAP[o.straitId]&&integer(o.duration,1,3)&&(!o.respondent||o.respondent===o.proposerId)))&&TREATY_TYPE_MAP[o.type]&&BLOC_MAP[o.proposerId]&&BLOC_MAP[o.partnerId]&&o.proposerId!==o.partnerId&&integer(o.compensation,0,20)&&integer(o.createdTurn,1,maxT),40)||!integer(s.nextTreatySeq,1,10000))bad();
   if((s.victory.winnerId!==null&&!BLOC_MAP[s.victory.winnerId])||(s.victory.winTrack!==null&&!['TRADE','DIPLOMACY','SECURITY','INFLUENCE','POWER'].includes(s.victory.winTrack))||!text(s.victory.winReason))bad();
   if(!s.doctrines||typeof s.doctrines!=='object'||!s.softPower||typeof s.softPower!=='object'||!s.resilience||typeof s.resilience!=='object'||!s.authorities||typeof s.authorities!=='object'||!s.congress||typeof s.congress!=='object'||!s.specialists||typeof s.specialists!=='object')bad();
   for(const def of BLOCS_DEF) {
@@ -158,12 +164,30 @@ export function createStorage({storage=()=>localStorage,notify=()=>{},onSaved=()
       try {storage().setItem(KEY,JSON.stringify({version:SAVE_VERSION,hash:Engine.computeStateHash(state),savedAt:Date.now(),state,rules:exportRules()}));onSaved();return true;}
       catch {notify('Progress is not saved. Browser storage is unavailable or full. Export your game.');return false;}
     },
-    load() {
+    slots(){
+      try{
+        const store=storage();
+        return Array.from({length:store.length},(_,i)=>store.key(i)).filter(k=>k?.startsWith(KEY+':')).map(k=>{
+          const {state:s,savedAt,version}=JSON.parse(store.getItem(k));
+          return {name:k.slice(KEY.length+1),nation:s.humanId,scenario:s.scenarioId,turn:s.turn,maxTurns:s.maxTurns,difficulty:s.difficulty,savedAt,version,simulation:s.simulation||1};
+        }).sort((a,b)=>b.savedAt-a.savedAt);
+      }catch{return [];}
+    },
+    duplicate(name,source=''){
+      const clean=name.trim();
+      if(!clean||clean.length>40)throw Error('Choose a name up to 40 characters.');
+      const store=storage(),target=KEY+':'+clean;
+      if(store.getItem(target))throw Error('That name already exists. Choose a new name.');
+      const raw=store.getItem(source?KEY+':'+source:KEY);
+      if(!raw)throw Error('No checkpoint available.');
+      store.setItem(target,raw);
+    },
+    load(name='') {
       let raw=null;
       try {
         const store=storage();
         try{store.removeItem?.('chokepoint_v13_autosave');}catch{}
-        raw=store.getItem(KEY);
+        raw=store.getItem(name?KEY+':'+name:KEY);
       }catch {return null;}
       if(!raw)return null;
       try {
@@ -172,7 +196,7 @@ export function createStorage({storage=()=>localStorage,notify=()=>{},onSaved=()
         if(e.version!==SAVE_VERSION||e.hash!==Engine.computeStateHash(e.state))throw Error();
         const state=validateState(e.state,rules.crises.map(c=>c.id),rules.ministries,rules.blackSwans.map(e=>e.id));
         return {state,rules};
-      }catch {notify('The autosave could not be read. Import a valid exported save to recover.');return null;}
+      }catch {notify('This checkpoint failed validation or uses another save version. The original is unchanged. Try importing a compatible export.');return null;}
     },
     async exportGzip(state) {
       const json=JSON.stringify({version:SAVE_VERSION,hash:Engine.computeStateHash(state),state,rules:exportRules()});

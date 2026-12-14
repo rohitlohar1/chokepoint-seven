@@ -37,7 +37,7 @@ var congressTypes = map[string]bool{"EMBARGO": true, "DEMILITARIZED_LANE": true,
 var authorities = map[string]bool{"AUTH_SINGAPORE": true, "AUTH_SUEZ": true, "AUTH_PANAMA": true}
 var megaprojects = map[string]bool{"MEGA_DISASTER_FLEET": true, "MEGA_GREEN_CORRIDOR": true, "MEGA_CABLE_NETWORK": true}
 var specialists = map[string]bool{"ADMIRAL": true, "NEGOTIATOR": true, "LOGISTICS": true, "PUBLIC_DIPLOMAT": true}
-var scenarios = map[string]bool{"STANDARD": true, "HORMUZ_SHOCK": true, "SEMICONDUCTOR_SIEGE": true, "COALITION_COLD_WAR": true}
+var scenarios = map[string]bool{"TWO_CANALS": true, "STANDARD": true, "HORMUZ_SHOCK": true, "SEMICONDUCTOR_SIEGE": true, "COALITION_COLD_WAR": true}
 var techs = map[string]bool{"AUTO_CONVOYS": true, "PREDICTIVE_YARDS": true, "MARITIME_RADAR": true, "AEGIS_CORRIDOR": true, "SIGINT_FUSION": true, "DEEP_COVER": true, "ALT_FUELS": true, "GRID_AUTONOMY": true}
 var commodities = map[string]bool{"energy": true, "grain": true, "semis": true, "minerals": true}
 var taskforceMissions = map[string]bool{"DOCKED": true, "ESCORT": true, "RECON": true, "BLOCKADE": true}
@@ -151,6 +151,9 @@ func validateSubmission(raw json.RawMessage, nation, phase string) error {
 				break
 			}
 		}
+		if tp.StraitID != "" && (!straits[tp.StraitID] || tp.Type != "PASSAGE" || tp.Duration < 1 || tp.Duration > 3) {
+			return errors.New("Invalid passage terms")
+		}
 		if !ok || !nations[tp.PartnerID] || tp.PartnerID == nation || !compOK {
 			return errors.New("Invalid treaty proposal")
 		}
@@ -162,7 +165,7 @@ func validateSubmission(raw json.RawMessage, nation, phase string) error {
 		return errors.New("Too many treaty responses")
 	}
 	for k, v := range sub.TreatyResponses {
-		if !offerPattern.MatchString(k) || (v != "ACCEPT" && v != "DECLINE") {
+		if !offerPattern.MatchString(k) || (v != "ACCEPT" && v != "DECLINE" && v != "COUNTER_3" && v != "COUNTER_5" && v != "TERM_1" && v != "TERM_2" && v != "TERM_3") {
 			return errors.New("Invalid treaty response")
 		}
 	}

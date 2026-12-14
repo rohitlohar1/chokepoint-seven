@@ -96,3 +96,25 @@ it('announces a closing page once and removes its browser lifecycle listener',as
   f.c.disconnect();expect(remove).toHaveBeenCalledWith('pagehide',f.c.leaveOnPageHide);
  } finally {f.c.disconnect();vi.unstubAllGlobals();}
 });
+
+it('previews a room without claiming a seat or subscribing to changes',async()=>{
+ const f=fixture();
+ f.fetcher.mockResolvedValueOnce({ok:true,json:async()=>({roomId:'TEST',occupied:['EAR']})});
+ const preview=await f.c.preview('https://relay.example','TEST');
+ expect(preview.occupied).toEqual(['EAR']);
+ expect(f.last()).toMatchObject({type:'PREVIEW_ROOM',roomId:'TEST',token:''});
+ expect(f.fetcher).toHaveBeenCalledOnce();
+ expect(f.supabase.channel).not.toHaveBeenCalled();
+ expect(f.c.stopped).toBe(true);
+});
+
+it('does not retry a missing room or switch a guest to hosting',async()=>{
+ const f=fixture();
+ f.fetcher.mockResolvedValueOnce({ok:false,status:404,json:async()=>({message:'Room not found'})});
+ f.c.connect('https://relay.example',{roomId:'TEST',intent:'JOIN'});
+ await f.c.queue;
+ expect(f.last().intent).toBe('JOIN');
+ expect(f.onError).toHaveBeenCalledWith('Room not found');
+ expect(f.c.stopped).toBe(true);
+ expect(f.timers.pending).toHaveLength(0);
+});

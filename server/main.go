@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -13,12 +14,18 @@ import (
 	"net/http"
 	"os"
 	"sort"
+	"strings"
 	"time"
 )
 
 const maxFrame = 192 * 1024
 
 type Envelope struct {
+	RevisionRules     int               `json:"revisionRules,omitempty"`
+	Simulation        int               `json:"simulation,omitempty"`
+	PauseOnMiss       bool              `json:"pauseOnMiss,omitempty"`
+	Intent            string            `json:"intent,omitempty"`
+	Ready             bool              `json:"ready"`
 	Type              string            `json:"type"`
 	RoomID            string            `json:"roomId"`
 	Token             string            `json:"token"`
@@ -52,6 +59,8 @@ type ContractOrder struct {
 	Coverage string `json:"coverage"`
 }
 type TreatyOrder struct {
+	StraitID     string  `json:"straitId,omitempty"`
+	Duration     int     `json:"duration,omitempty"`
 	PartnerID    string  `json:"partnerId"`
 	Type         string  `json:"type"`
 	Compensation int     `json:"compensation"`
@@ -135,6 +144,13 @@ type Submission struct {
 	CovertAction      *CovertOrder      `json:"covertAction,omitempty"`
 }
 type Seat struct {
+	Receipts      map[string]string `json:"receipts,omitempty"`
+	Misses        int
+	Retired       bool
+	AcceptedAt    int64
+	OfflineAt     time.Time
+	ConnectedAt   time.Time
+	Ready         bool              `json:"ready,omitempty"`
 	ID            string            `json:"playerId"`
 	UserID        string            `json:"userId"`
 	NationID      string            `json:"nationId"`
@@ -156,7 +172,27 @@ type Entry struct {
 	Phase       string                     `json:"phase"`
 	Submissions map[string]json.RawMessage `json:"submissions"`
 }
+type Reservation struct {
+	User   string
+	Nation string
+	Until  time.Time
+}
+type ReplayInvite struct {
+	Code    string   `json:"code"`
+	Mode    string   `json:"mode"`
+	Creator string   `json:"creator"`
+	Players []string `json:"players"`
+}
 type Room struct {
+	RevisionRules int                        `json:"revisionRules,omitempty"`
+	Change        string                     `json:"change,omitempty"`
+	Rematch       *ReplayInvite              `json:"rematch,omitempty"`
+	Simulation    int                        `json:"simulation,omitempty"`
+	Holds         []Reservation              `json:"holds,omitempty"`
+	Paused        bool                       `json:"paused,omitempty"`
+	PauseOnMiss   bool                       `json:"pauseOnMiss,omitempty"`
+	Expiry        time.Time                  `json:"expiry,omitempty"`
+	RequireReady  bool                       `json:"requireReady,omitempty"`
 	ID            string                     `json:"roomId"`
 	Seed          uint32                     `json:"seed"`
 	Difficulty    string                     `json:"difficulty"`
@@ -230,7 +266,7 @@ func seatFor(r *Room, m Envelope, userID string) (*Seat, error) {
 func roomState(r *Room, now time.Time) map[string]any {
 	players := []map[string]any{}
 	for _, p := range r.Players {
-		players = append(players, map[string]any{"playerId": p.ID, "nationId": p.NationID, "displayName": seatName(p), "cabinet": p.Cabinet, "connected": now.Before(p.SeenUntil), "submitted": r.Pending[p.NationID] != nil})
+		players = append(players, map[string]any{"playerId": p.ID, "nationId": p.NationID, "displayName": seatName(p), "cabinet": p.Cabinet, "ready": p.Ready, "retired": p.Retired, "misses": p.Misses, "offlineAt": p.OfflineAt.UnixMilli(), "connected": now.Before(p.SeenUntil), "submitted": r.Pending[p.NationID] != nil})
 	}
 	var deadline int64
 	if !r.Deadline.IsZero() {
@@ -240,9 +276,31 @@ func roomState(r *Room, now time.Time) map[string]any {
 	if sc == "" {
 		sc = "STANDARD"
 	}
-	return map[string]any{"type": "ROOM_STATE", "roomId": r.ID, "seed": r.Seed, "difficulty": r.Difficulty, "cadence": r.Cadence, "maxTurns": effectiveMaxTurns(r), "scenarioId": sc, "currentTurn": r.Turn, "phase": r.Phase, "status": r.Status, "hostId": r.HostID, "players": players, "turnDeadlineMs": deadline}
+	return map[string]any{"type": "ROOM_STATE", "revisionRules": r.RevisionRules, "change": r.Change, "rulesHash": r.RulesHash, "rematch": r.Rematch, "serverNowMs": now.UnixMilli(), "requireReady": r.RequireReady, "simulation": r.Simulation, "paused": r.Paused, "pauseOnMiss": r.PauseOnMiss, "expiresAt": r.Expiry.UnixMilli(), "reservations": heldNations(r, "", now), "roomId": r.ID, "seed": r.Seed, "difficulty": r.Difficulty, "cadence": r.Cadence, "maxTurns": effectiveMaxTurns(r), "scenarioId": sc, "currentTurn": r.Turn, "phase": r.Phase, "status": r.Status, "hostId": r.HostID, "players": players, "turnDeadlineMs": deadline}
 }
 func advanceAt(r *Room, at time.Time) {
+	pause := false
+	if r.Simulation == 2 {
+		unattended := true
+		for _, seat := range r.Players {
+			seat.AcceptedAt = 0
+			if seat.Retired {
+				continue
+			}
+			if at.Before(seat.SeenUntil) || r.Pending[seat.NationID] != nil {
+				unattended = false
+			}
+			if r.Pending[seat.NationID] != nil {
+				seat.Misses = 0
+			} else {
+				seat.Misses++
+			}
+			if r.PauseOnMiss && r.Cadence == "2M" && seat.Misses == 2 {
+				pause = true
+			}
+		}
+		pause = pause || unattended
+	}
 	if r.Phase == "ORDERS" {
 		resolveServerCovertOps(r)
 	}
@@ -261,7 +319,11 @@ func advanceAt(r *Room, at time.Time) {
 	}
 	r.Deadline = time.Time{}
 	if d := cadenceDuration(r.Cadence); d > 0 && r.Status == "ACTIVE" {
-		r.Deadline = at.Add(d)
+		if pause {
+			r.Paused = true
+		} else {
+			r.Deadline = at.Add(d)
+		}
 	}
 }
 func catchUp(r *Room, now time.Time) bool {
@@ -272,7 +334,47 @@ func catchUp(r *Room, now time.Time) bool {
 	}
 	return changed
 }
+
+// Invites reveal settings and seat availability only. Recheck on join.
+func heldNations(r *Room, user string, now time.Time) []string {
+	ids := []string{}
+	for _, h := range r.Holds {
+		if h.User != user && now.Before(h.Until) {
+			ids = append(ids, h.Nation)
+		}
+	}
+	return ids
+}
+func previewRoom(r *Room, userID string) (map[string]any, error) {
+	if r == nil {
+		return nil, reject(404, "Room not found. Check the code with the host.")
+	}
+	occupied := heldNations(r, userID, time.Now())
+	own := ""
+	for _, seat := range r.Players {
+		occupied = append(occupied, seat.NationID)
+		if seat.UserID == userID {
+			own = seat.NationID
+		}
+	}
+	if own == "" && r.Status != "WAITING" {
+		return nil, reject(409, "This match has already started.")
+	}
+	if own == "" && len(occupied) >= 4 {
+		return nil, reject(409, "This room is full.")
+	}
+	return map[string]any{"roomId": r.ID, "occupied": occupied, "ownNation": own,
+		"difficulty": r.Difficulty, "cadence": r.Cadence, "seed": r.Seed,
+		"scenarioId": r.ScenarioID, "maxTurns": effectiveMaxTurns(r)}, nil
+}
+
 func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, error) {
+	if m.Intent != "" && m.Intent != "HOST" && m.Intent != "JOIN" {
+		return nil, nil, reject(400, "Invalid room intent")
+	}
+	if m.Intent == "JOIN" && r == nil && m.Token == "" {
+		return nil, nil, reject(404, "Room not found. Check the code with the host.")
+	}
 	if !nations[m.PreferredNationID] {
 		return nil, nil, reject(400, "Invalid nation")
 	}
@@ -311,6 +413,9 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 			}
 		}
 	}
+	if r != nil && m.Intent == "HOST" {
+		return nil, nil, reject(409, "Room code in use. Generate a new code.")
+	}
 	if !validCabinet(m.Cabinet, rules) || !hashPattern.MatchString(m.RulesHash) || len(m.Rules) == 0 || len(m.Rules) > 128*1024 || !json.Valid(m.Rules) || !validCadence(m.Cadence) || (m.Difficulty != "Standard" && m.Difficulty != "Hardcore" && m.Difficulty != "Chaos") || m.Seed == 0 {
 		return nil, nil, reject(400, "Invalid match settings")
 	}
@@ -325,11 +430,21 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 	if scenarioID == "" {
 		scenarioID = "STANDARD"
 	}
-	if !scenarios[scenarioID] {
+	if !scenarios[scenarioID] || (scenarioID == "TWO_CANALS" && maxTurns != 15) {
 		return nil, nil, reject(400, "Invalid scenario preset")
 	}
 	if r == nil {
-		r = &Room{ID: m.RoomID, Seed: m.Seed, Difficulty: m.Difficulty, Cadence: m.Cadence, MaxTurns: maxTurns, ScenarioID: scenarioID, RulesHash: m.RulesHash, Rules: m.Rules, Status: "WAITING", Turn: 1, Phase: "ORDERS", Pending: map[string]json.RawMessage{}, History: []Entry{}, Hashes: map[string]string{}, CovertSecret: newToken() + newToken()}
+		r = &Room{ID: m.RoomID, RequireReady: m.Intent == "HOST", Seed: m.Seed, Difficulty: m.Difficulty, Cadence: m.Cadence, MaxTurns: maxTurns, ScenarioID: scenarioID, RulesHash: m.RulesHash, Rules: m.Rules, Status: "WAITING", Turn: 1, Phase: "ORDERS", Pending: map[string]json.RawMessage{}, History: []Entry{}, Hashes: map[string]string{}, CovertSecret: newToken() + newToken()}
+	}
+	if len(r.Players) == 0 && m.Simulation == 2 && m.Intent == "HOST" {
+		r.Simulation = 2
+		r.PauseOnMiss = m.PauseOnMiss
+	}
+	if r.Simulation == 2 && m.Simulation != 2 {
+		return nil, nil, reject(409, "Refresh to use this room’s rules.")
+	}
+	if r.RequireReady && m.Intent == "" {
+		return nil, nil, reject(409, "Refresh the game to join rooms with a ready check.")
 	}
 	if r.Status != "WAITING" {
 		return nil, nil, reject(400, "Match already started; reconnect with your saved seat")
@@ -348,7 +463,19 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 			return nil, nil, reject(400, "This browser already has a seat in the room; rejoin that nation")
 		}
 	}
-	p := &Seat{ID: "p_" + newToken()[:16], UserID: userID, NationID: m.PreferredNationID, Token: newToken(), SessionID: m.SessionID, SeenUntil: now.Add(75 * time.Second), Cabinet: m.Cabinet}
+	if r.Simulation == 2 || len(r.Holds) > 0 {
+		other := heldNations(r, userID, now)
+		for _, id := range other {
+			if id == m.PreferredNationID {
+				return nil, nil, reject(409, "Nation reserved. Choose another nation.")
+			}
+		}
+		if len(r.Players)+len(other) >= 4 {
+			return nil, nil, reject(409, "All seats reserved.")
+		}
+		releaseHold(r, userID, now)
+	}
+	p := &Seat{ConnectedAt: now, ID: "p_" + newToken()[:16], UserID: userID, NationID: m.PreferredNationID, Token: newToken(), SessionID: m.SessionID, SeenUntil: now.Add(75 * time.Second), Cabinet: m.Cabinet}
 	name, err := availableName(r, p, m.DisplayName)
 	if err != nil {
 		return nil, nil, err
@@ -363,15 +490,120 @@ func joinRoom(r *Room, m Envelope, userID string, now time.Time) (*Room, *Seat, 
 	return r, p, nil
 }
 func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool, err error) {
+	if (m.Type == "SUBMIT_COVERT" || m.Type == "SUBMIT_TURN") && (p.Retired || r.Paused) {
+		return false, false, reject(409, "Seat retired or clock paused")
+	}
 	switch m.Type {
 	case "SYNC_ROOM":
 		return false, false, nil
 	case "HEARTBEAT":
 		returned := markPresent(r, p, now)
 		return true, returned, nil
+	case "REMATCH":
+		if r.Status != "COMPLETE" || (m.Intent != "FRESH" && m.Intent != "ROTATE" && m.Intent != "DECLINE") {
+			return false, false, reject(409, "Finish the campaign before arranging a rematch")
+		}
+		if r.Rematch == nil {
+			if m.Intent == "DECLINE" {
+				return false, false, nil
+			}
+			r.Rematch = &ReplayInvite{Code: "ROOM-" + strings.ToUpper(newToken()[:12]), Mode: m.Intent, Creator: p.ID}
+		}
+		if m.Intent != "DECLINE" && m.Intent != r.Rematch.Mode {
+			return false, false, reject(409, "Another rematch was proposed. Review the new terms.")
+		}
+		players := []string{}
+		for _, id := range r.Rematch.Players {
+			if id != p.ID {
+				players = append(players, id)
+			}
+		}
+		if m.Intent != "DECLINE" {
+			players = append(players, p.ID)
+		}
+		r.Rematch.Players = players
+		if len(players) == 0 {
+			r.Rematch = nil
+		} else if m.Intent == "DECLINE" && r.Rematch.Creator == p.ID {
+			r.Rematch.Creator = players[0]
+		}
+		return true, true, nil
+	case "TRANSFER_HOST", "RELEASE_SEAT":
+		if r.Status != "WAITING" || p.ID != r.HostID {
+			return false, false, reject(403, "Only a waiting host can manage seats")
+		}
+		for i, q := range r.Players {
+			if q == p || q.NationID != m.NationID {
+				continue
+			}
+			if m.Type == "TRANSFER_HOST" && now.Before(q.SeenUntil) {
+				r.HostID = q.ID
+				return true, true, nil
+			}
+			if m.Type == "RELEASE_SEAT" && !q.OfflineAt.IsZero() && now.Sub(q.OfflineAt) >= 60*time.Second && !now.Before(q.SeenUntil) {
+				r.Players = append(r.Players[:i], r.Players[i+1:]...)
+				return true, true, nil
+			}
+		}
+		return false, false, reject(409, "Seat unavailable or still within the reconnect grace period")
+	case "RESUME_CLOCK":
+		if !r.Paused || p.Retired {
+			return false, false, reject(409, "Clock unavailable")
+		}
+		r.Paused = false
+		r.Deadline = now.Add(cadenceDuration(r.Cadence))
+		return true, true, nil
+	case "RETIRE":
+		if r.Status != "ACTIVE" || p.Retired {
+			return false, false, reject(409, "Cannot retire this seat")
+		}
+		active := 0
+		for _, q := range r.Players {
+			if !q.Retired {
+				active++
+			}
+		}
+		if active < 2 {
+			return false, false, reject(409, "The last player must remain to finish the game")
+		}
+		p.Retired = true
+		appendRoomMessage(r, p, "retire", "", "", now)
+		if allSubmitted(r) {
+			advanceAt(r, now)
+		}
+		return true, true, nil
+	case "SET_SETTINGS":
+		if r.Simulation != 2 || r.Status != "WAITING" || r.HostID != p.ID || m.RevisionRules != r.RevisionRules {
+			return false, false, reject(409, "Only the current host can edit a waiting table")
+		}
+		if !validCadence(m.Cadence) || (m.Difficulty != "Standard" && m.Difficulty != "Hardcore" && m.Difficulty != "Chaos") {
+			return false, false, reject(400, "Invalid match settings")
+		}
+		r.Change = fmt.Sprintf("Timer %s → %s · Difficulty %s → %s", r.Cadence, m.Cadence, r.Difficulty, m.Difficulty)
+		r.Difficulty = m.Difficulty
+		r.Cadence = m.Cadence
+		r.PauseOnMiss = m.Cadence == "2M" && m.PauseOnMiss
+		for _, seat := range r.Players {
+			seat.Ready = false
+		}
+		r.RevisionRules++
+		return true, true, nil
+	case "SET_READY":
+		if r.RevisionRules != m.RevisionRules {
+			return false, false, reject(409, "Settings changed. Review the new rules first.")
+		}
+		if r.Status != "WAITING" || !r.RequireReady {
+			return false, false, reject(409, "This room is not accepting ready changes.")
+		}
+		p.Ready = m.Ready
+		return true, true, nil
 	case "LEAVE_ROOM":
+		p.Ready = false
 		if p.Presence != "offline" {
 			appendRoomMessage(r, p, "leave", "", "", now)
+		}
+		if p.OfflineAt.IsZero() {
+			p.OfflineAt = now
 		}
 		p.SeenUntil = time.Time{}
 		p.Presence = "offline"
@@ -387,10 +619,19 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 	case "SEND_CHAT":
 		return sendChat(r, p, m, now)
 	case "START_GAME":
+		if r.RevisionRules != m.RevisionRules {
+			return false, false, reject(409, "Settings changed. Review the new rules first.")
+		}
+		if len(heldNations(r, "", now)) > 0 {
+			return false, false, reject(409, "A guest is choosing a cabinet")
+		}
 		if r.Status != "WAITING" || p.ID != r.HostID || len(r.Players) < 2 {
 			return false, false, reject(400, "Only the host can start a room with at least two players")
 		}
 		for _, seat := range r.Players {
+			if r.RequireReady && !seat.Ready {
+				return false, false, reject(409, "Wait for every player to mark ready.")
+			}
 			if !now.Before(seat.SeenUntil) {
 				return false, false, reject(400, "Wait for every player to connect")
 			}
@@ -401,6 +642,9 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 			r.Deadline = now.Add(d)
 		}
 	case "SUBMIT_COVERT":
+		if r.Pending[p.NationID] != nil {
+			return false, false, reject(409, "Orders already locked")
+		}
 		if r.Status != "ACTIVE" || r.Phase != "ORDERS" {
 			return false, false, reject(400, "Covert operations can only be staged during active orders")
 		}
@@ -410,6 +654,21 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 		// Do not notify other players when a secret covert op is staged!
 		return true, false, nil
 	case "SUBMIT_TURN":
+		receiptID := fmt.Sprintf("%d/%s", m.Turn, m.Phase)
+		digest := ""
+		if r.Simulation == 2 && m.NationID == p.NationID {
+			// JSONB may reorder object keys. Hash the normalized request, including
+			// private terms, before committing so a retry never executes it twice.
+			var payload any
+			if e := json.Unmarshal(m.Submission, &payload); e != nil {
+				return false, false, reject(400, "Invalid submission")
+			}
+			canonical, _ := json.Marshal([]any{payload, m.CovertOp})
+			digest = fmt.Sprintf("%x", sha256.Sum256(canonical))
+			if p.Receipts[receiptID] == digest {
+				return false, false, nil
+			}
+		}
 		if r.Status != "ACTIVE" || m.Turn != r.Turn || m.Phase != r.Phase {
 			return false, false, reject(400, "Submission does not match the active turn and phase")
 		}
@@ -422,8 +681,24 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 		if err = validateSubmission(m.Submission, p.NationID, r.Phase); err != nil {
 			return false, false, reject(400, err.Error())
 		}
+		// Commit both parts together. Only the public plan enters history.
+		if m.CovertOp != nil {
+			if r.Phase != "ORDERS" {
+				return false, false, reject(400, "Only orders can include a covert operation")
+			}
+			if err = stageServerCovertOp(r, p.NationID, m.CovertOp); err != nil {
+				return false, false, err
+			}
+		}
 		r.Pending[p.NationID] = m.Submission
-		if len(r.Pending) == len(r.Players) {
+		if digest != "" {
+			if p.Receipts == nil {
+				p.Receipts = map[string]string{}
+			}
+			p.Receipts[receiptID] = digest
+		}
+		p.AcceptedAt = now.UnixMilli()
+		if allSubmitted(r) {
 			advanceAt(r, now)
 		}
 	case "HASH_ACK":
@@ -440,6 +715,7 @@ func process(r *Room, p *Seat, m Envelope, now time.Time) (changed, notify bool,
 			return false, false, reject(400, "Invalid state acknowledgement")
 		}
 		r.Hashes[p.NationID] = m.StateHash
+		r.Desync = false
 		for _, hash := range r.Hashes {
 			if hash != m.StateHash {
 				r.Desync = true
@@ -473,6 +749,53 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 			revision = stored.Revision
 		}
 		now := time.Now()
+		if m.Type == "RESERVE" || m.Type == "RELEASE" {
+			if r == nil || r.Status != "WAITING" {
+				return nil, reject(409, "Room unavailable")
+			}
+			if r.Simulation != 2 {
+				return map[string]any{"seconds": 0}, nil
+			}
+			releaseHold(r, userID, now)
+			if m.Type == "RESERVE" {
+				info, e := previewRoom(r, userID)
+				if e != nil {
+					return nil, e
+				}
+				if info["ownNation"] != "" || !nations[m.NationID] {
+					return nil, reject(409, "Invalid seat")
+				}
+				for _, id := range info["occupied"].([]string) {
+					if id == m.NationID {
+						return nil, reject(409, "Nation taken. Choose another.")
+					}
+				}
+				r.Holds = append(r.Holds, Reservation{userID, m.NationID, now.Add(90 * time.Second)})
+			}
+			ok, e := s.store.commit(ctx, r, revision, "", true)
+			if e != nil {
+				return nil, e
+			}
+			if !ok {
+				continue
+			}
+			return map[string]any{"nationId": m.NationID, "seconds": 90}, nil
+		}
+		if m.Type == "PREVIEW_ROOM" {
+			info, e := previewRoom(r, userID)
+			if e == nil && r.Simulation == 2 {
+				info["rulesHash"] = r.RulesHash
+				info["simulation"] = r.Simulation
+				info["pauseOnMiss"] = r.PauseOnMiss
+				info["reservations"] = heldNations(r, userID, now)
+				names := map[string]string{}
+				for _, q := range r.Players {
+					names[q.NationID] = seatName(q)
+				}
+				info["occupants"] = names
+			}
+			return info, e
+		}
 		caughtUp := false
 		if r != nil {
 			caughtUp = catchUp(r, now)
@@ -493,6 +816,9 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 		presenceChanged := false
 		if r != nil {
 			presenceChanged = reconcilePresence(r, now)
+			if electHost(r, now) {
+				presenceChanged = true
+			}
 		}
 		if m.Type == "JOIN_ROOM" {
 			if r != nil {
@@ -504,8 +830,12 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 			r, p, err = joinRoom(r, m, userID, now)
 			if err == nil {
 				// Replaying the canonical history starts a fresh comparison round.
-				r.Hashes = map[string]string{}
-				r.Desync = false
+				if r.Simulation != 2 {
+					r.Hashes = map[string]string{}
+					r.Desync = false
+				} else {
+					delete(r.Hashes, p.NationID)
+				}
 			}
 			changed = true
 			notify = true
@@ -524,6 +854,7 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 		changed = changed || presenceChanged
 		notify = notify || presenceChanged
 		if changed {
+			r.Expiry = now.Add(72 * time.Hour)
 			creator := ""
 			if revision == 0 {
 				creator = ip
@@ -546,7 +877,7 @@ func (s *Server) command(ctx context.Context, m Envelope, userID, ip string) (ma
 				chat = append(chat, message)
 			}
 		}
-		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync, "chat": chat, "chatCursor": r.MessageSeq, "covertView": covertViewFor(r, p.NationID)}
+		response := map[string]any{"type": "SYNC", "room": roomState(r, now), "revision": revision, "history": r.History[m.Since:], "historyFrom": m.Since, "desync": r.Desync, "chat": chat, "chatCursor": r.MessageSeq, "covertView": covertViewFor(r, p.NationID), "acceptedAt": p.AcceptedAt, "receipt": r.Pending[p.NationID]}
 		if m.Type == "JOIN_ROOM" {
 			response["type"] = "WELCOME"
 			response["token"] = p.Token
@@ -599,4 +930,41 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(fmt.Errorf("API: %w", err))
 	}
+}
+
+func allSubmitted(r *Room) bool {
+	for _, p := range r.Players {
+		if !p.Retired && r.Pending[p.NationID] == nil {
+			return false
+		}
+	}
+	return true
+}
+func releaseHold(r *Room, user string, now time.Time) {
+	kept := r.Holds[:0]
+	for _, h := range r.Holds {
+		if h.User != user && now.Before(h.Until) {
+			kept = append(kept, h)
+		}
+	}
+	r.Holds = kept
+}
+func electHost(r *Room, now time.Time) bool {
+	if !r.RequireReady || r.Status != "WAITING" {
+		return false
+	}
+	var next *Seat
+	for _, q := range r.Players {
+		if q.ID == r.HostID && (now.Before(q.SeenUntil) || q.OfflineAt.IsZero() || now.Sub(q.OfflineAt) < time.Minute) {
+			return false
+		}
+		if q.Ready && now.Before(q.SeenUntil) && (next == nil || q.ConnectedAt.Before(next.ConnectedAt)) {
+			next = q
+		}
+	}
+	if next == nil || next.ID == r.HostID {
+		return false
+	}
+	r.HostID = next.ID
+	return true
 }

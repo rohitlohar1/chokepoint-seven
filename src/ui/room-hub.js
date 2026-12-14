@@ -19,6 +19,7 @@ export function activityNotice(message) {
   const name = message.name || 'A captain', pick = (lines) => lines[Math.abs(message.sequence || 0) % lines.length];
   switch (message.kind) {
     case 'join': return pick([`${name} arrived. Hide the secret maps.`, `${name} has taken a seat. Diplomacy just got personal.`, `${name} joined. Another opinion at the world table.`]);
+    case 'retire': return `${name} retired. AI will supply missing orders.`;
     case 'leave': return pick([`${name} left the room. The snacks are mysteriously gone.`, `${name} stepped out. Their country is holding the fort.`, `${name} left. Probably negotiating with the fridge.`]);
     case 'disconnect': return pick([`${name}'s line went quiet. Suspected coffee coup.`, `${name} lost the signal. Their seat is keeping warm.`, `${name} went off the radar. The Wi-Fi has entered negotiations.`]);
     case 'return': return pick([`${name} is back. Cancel the emergency biscuit meeting.`, `${name} returned. Their chair has survived the coup.`]);
@@ -42,10 +43,35 @@ export class RoomHub {
     this.root = document.createElement('aside'); this.root.id = 'room-hub'; this.root.className = 'social-hub'; this.root.hidden = true; this.root.setAttribute('aria-label', 'Room chat and players');
     this.root.innerHTML = `<header class="social-hub-header"><div><span class="mono">ROOM HUB</span><strong id="hub-room-code" class="mono"></strong></div><button type="button" data-hub-close aria-label="Close room hub">×</button></header>
       <div class="social-tabs mono" role="tablist" aria-label="Room hub"><button type="button" role="tab" id="hub-tab-chat" aria-controls="hub-chat-panel" data-hub-tab="chat">CHAT <span id="hub-unread"></span></button><button type="button" role="tab" id="hub-tab-players" aria-controls="hub-players-panel" data-hub-tab="players">PLAYERS & STANDINGS</button></div>
-      <section id="hub-chat-panel" class="social-chat-panel" role="tabpanel" aria-labelledby="hub-tab-chat"><p class="social-history-note mono">ROOM MEMBERS ONLY · LAST 60 MESSAGES</p><ol id="hub-messages" class="social-messages" role="log" aria-label="Room messages" aria-live="polite" aria-relevant="additions"></ol><p id="hub-chat-empty" class="social-empty">Break the ice. Or negotiate a very suspicious trade pact.</p><form id="hub-chat-form" class="social-composer"><label for="hub-chat-input" class="mono">MESSAGE YOUR ROOM</label><textarea id="hub-chat-input" maxlength="560" rows="2" placeholder="Diplomacy, threats over biscuits…" aria-describedby="hub-chat-help"></textarea><div><span id="hub-chat-help" class="mono">0 / 280</span><button type="submit" id="hub-send" class="mono">SEND ↗</button></div></form></section>
+      <section id="hub-chat-panel" class="social-chat-panel" role="tabpanel" aria-labelledby="hub-tab-chat"><p class="social-history-note mono"><button type="button" data-mute-chat>Mute chat</button> · <button type="button" data-link-lane>Passage</button> · <button type="button" data-link-vote>Vote</button> · <button type="button" data-link-deal>Treaty</button></p><ol id="hub-messages" class="social-messages" role="log" aria-label="Room messages" aria-live="polite" aria-relevant="additions"></ol><p id="hub-chat-empty" class="social-empty">Break the ice. Or negotiate a very suspicious trade pact.</p><form id="hub-chat-form" class="social-composer"><label for="hub-chat-input" class="mono">MESSAGE YOUR ROOM</label><textarea id="hub-chat-input" maxlength="560" rows="2" placeholder="Diplomacy, threats over biscuits…" aria-describedby="hub-chat-help"></textarea><div><span id="hub-chat-help" class="mono">0 / 280</span><button type="submit" id="hub-send" class="mono">SEND ↗</button></div></form></section>
       <section id="hub-players-panel" class="social-players-panel" role="tabpanel" aria-labelledby="hub-tab-players" hidden><div id="hub-players"></div><form id="hub-name-form" class="social-name-form"><label for="hub-name-input" class="mono">YOUR ROOM NAME</label><div><input id="hub-name-input" minlength="2" maxlength="48" autocomplete="nickname" placeholder="Your name"/><button type="submit" class="mono">SAVE</button></div><p>2–24 characters. Pick a different name from your friends.</p></form><section class="social-standings"><h3 class="mono">FRIEND STANDINGS</h3><p id="hub-standing-note"></p><ol id="hub-standings"></ol></section></section>
       <p id="hub-error" class="social-error" role="alert" hidden></p>`;
     document.body.appendChild(this.root);
+    this.root.addEventListener('click',event=>{
+      const mute=event.target.closest('[data-mute-chat]');
+      if(mute){
+        this.muted=!this.muted;mute.textContent=this.muted?'Unmute chat':'Mute chat';
+        this.root.classList.toggle('muted',this.muted);
+      }
+      if(event.target.closest('[data-hide-chat]'))event.target.closest('li').hidden=true;
+      if(event.target.closest('[data-link-vote],[data-link-deal]')){
+        const vote=event.target.closest('[data-link-vote]');
+        const record=vote?this.state?.publicVotes?.at(-1):this.state?.passageHistory?.filter(e=>e.result.startsWith('Accepted')).at(-1);
+        if(!record){this.setError('No published record yet.');return;}
+        const field=this.root.querySelector('#hub-chat-input');
+        field.value+=vote?` [Vote T${record.turn}] `:` [Treaty ${record.id}] `;
+        field.focus();this.patchComposer();
+      }
+      if(event.target.closest('[data-link-lane]')&&this.context){
+        const field=this.root.querySelector('#hub-chat-input');
+        field.value+=` [T${this.context.turn} · ${this.context.lane}] `;
+        field.focus();this.patchComposer();
+      }
+      const ref=event.target.closest('[data-chat-ref]');
+      if(ref)this.openRecord?.(ref.dataset.chatRef);
+      const link=event.target.closest('[data-chat-route]');
+      if(link)this.openRoute?.(link.dataset.chatRoute,Number(link.dataset.turn));
+    });
     this.root.addEventListener('click', event => { if (event.target.closest('[data-hub-close]')) this.toggle(false); const tab = event.target.closest('[data-hub-tab]'); if (tab) this.selectTab(tab.dataset.hubTab); });
     this.root.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); this.toggle(false); }
@@ -64,7 +90,7 @@ export class RoomHub {
     this.selectTab(this.tab, false);
   }
   reset() {
-    this.root?.remove(); this.root = null; this.room = null; this.messages = []; this.unread = 0; this.open = false; this.pending = null; this.sending = false; this.nameDirty = false; this.lastPlayers = ''; this.lastStandings = ''; this.refreshTriggers();
+    this.context=null;this.muted=false;this.root?.remove(); this.root = null; this.room = null; this.messages = []; this.unread = 0; this.open = false; this.pending = null; this.sending = false; this.nameDirty = false; this.lastPlayers = ''; this.lastStandings = ''; this.refreshTriggers();
   }
   setRoom(room, playerId, state) {
     if (this.room && room.roomId !== this.room.roomId) this.reset();
@@ -96,7 +122,12 @@ export class RoomHub {
       if (message.kind === 'chat') {
         item.className = 'social-message'; item.dataset.own = message.playerId === this.playerId;
         item.innerHTML = `<div><strong>${escapeHTML(message.name)}</strong><span class="mono">${escapeHTML(BLOC_MAP[message.nationId]?.code || message.nationId)}</span><time>${escapeHTML(clock)}</time></div><p>${escapeHTML(message.text)}</p>`;
-        if (!initial && message.playerId !== this.playerId && (!this.open || this.tab !== 'chat')) this.unread++;
+        const ref=message.text.match(/\[(?:Vote (T\d{1,2})|Treaty (OF\d{1,6}))\]/);
+        if(ref)item.insertAdjacentHTML('beforeend',`<button data-chat-ref="${ref[1]||ref[2]}">View public record ↗</button>`);
+        const link=message.text.match(/\[T(\d{1,2}) · (malacca|panama|hormuz|natl|suez|taiwan)\]/);
+        if(link)item.insertAdjacentHTML('beforeend',`<button data-chat-route="${link[2]}" data-turn="${link[1]}">Inspect passage ↗</button>`);
+        item.insertAdjacentHTML('beforeend',`<button data-hide-chat>Hide locally</button> <button data-act="flag-chat" data-seq="${Number(message.sequence)}">Report</button>`);
+        if (!this.muted && !initial && message.playerId !== this.playerId && (!this.open || this.tab !== 'chat')) this.unread++;
       } else {
         item.className = 'social-system-message'; item.textContent = activityNotice(message);
         if (!initial && message.playerId !== this.playerId) this.onNotice(activityNotice(message));

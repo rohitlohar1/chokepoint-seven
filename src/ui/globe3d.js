@@ -825,7 +825,8 @@ export function mountTacticalGlobe(container, options = {}) {
   let curRotY = initRot.rotY, curRotX = initRot.rotX;
   let targetRotY = initRot.rotY, targetRotX = initRot.rotX;
   let idleTimer = 0, focused = initialStrait;
-  const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const systemMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const reduceMotion={get matches(){return systemMotion.matches||document.documentElement.classList.contains('still');}};
   let projectionDirty = true;
   let userZoomScale = 1.0, baseCameraZ = 4.2, paused = false;
 
@@ -1014,6 +1015,15 @@ export function mountTacticalGlobe(container, options = {}) {
 
   return {
     focusStrait,
+    snapshot(){return {focused,x:targetRotX,y:targetRotY,zoom:userZoomScale,layers:{...activeLayers}};},
+    restore(snapshot){
+      if(!snapshot||snapshot.focused!==focused)return;
+      targetRotX=curRotX=snapshot.x;
+      targetRotY=curRotY=snapshot.y;
+      userZoomScale=snapshot.zoom;
+      activeLayers={...snapshot.layers};
+      applyLayers();resize();projectionDirty=true;
+    },
     zoom(action) {
       userZoomScale = action === 'reset' ? 1 :
         THREE.MathUtils.clamp(userZoomScale + (action === 'in' ? -0.12 : 0.12),0.48,1.25);

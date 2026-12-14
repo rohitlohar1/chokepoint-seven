@@ -88,7 +88,7 @@ function contractCoverageCost(state, blocId, coverageId) {
 
 function activeTreatiesFor(state, blocId, type = null) {
   return (state.treaties || []).filter(t =>
-    t.status === 'ACTIVE' &&
+    t.status === 'ACTIVE' && (!t.straitId||state.turn>=t.startTurn) &&
     (t.proposerId === blocId || t.partnerId === blocId) &&
     (!type || t.type === type)
   );
@@ -144,7 +144,7 @@ function previewContract(state, blocId, { originId, destId, cargoId, duration, c
   const passageTreaties = activeTreatiesFor(state, blocId, 'PASSAGE');
   const passageBonus = passageTreaties.some(t => {
     const partner = state.blocs[treatyPartnerOf(t, blocId)];
-    return partner && lanes.includes(partner.homeId);
+    return partner && lanes.includes(t.straitId||partner.homeId);
   }) ? 1 : 0;
 
   const escortTreaties = activeTreatiesFor(state, blocId, 'ESCORT');
@@ -165,7 +165,8 @@ function previewContract(state, blocId, { originId, destId, cargoId, duration, c
   if (arch === 'INSURANCE_HUB' && coverage === 'INSURED') mandateBonus += 1;
 
   const autoConvoyBonus = hasTech(state, blocId, 'AUTO_CONVOYS') ? 1 : 0;
-  let grossYield = cargo.baseYield + lengthBonus + durationBonus + terminalBonus + mandateBonus + passageBonus + doctrineBonus + logisticsBonus + greenBonus + autoConvoyBonus;
+  const canalPremium=state.canals&&state.turn<=4&&lanes.includes('suez')?2:0;
+  let grossYield = canalPremium + cargo.baseYield + lengthBonus + durationBonus + terminalBonus + mandateBonus + passageBonus + doctrineBonus + logisticsBonus + greenBonus + autoConvoyBonus;
   const embargoed = isBlocEmbargoed(state, blocId);
   if (embargoed) grossYield = Math.max(1, Math.floor(grossYield * 0.6));
   const piracyHit = coverage !== 'ESCORTED' && lanes.some(sid => {
@@ -510,12 +511,29 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
   // 1. Resolve responses to pending treaty offers
   const remainingOffers = [];
   for (const offer of (next.treatyOffers || [])) {
-    const resp = plans[offer.partnerId]?.treatyResponses?.[offer.id];
+    const resp = plans[offer.respondent||offer.partnerId]?.treatyResponses?.[offer.id];
     const proposer = next.blocs[offer.proposerId];
     const partner = next.blocs[offer.partnerId];
     const def = TREATY_TYPE_MAP[offer.type];
     if (!proposer || !partner || !def) continue;
 
+    if(offer.straitId){
+      const duration=resp==='TERM_1'?1:resp==='TERM_2'?2:resp==='TERM_3'?3:offer.duration;
+      const price=resp==='COUNTER_5'?5:resp==='COUNTER_3'?3:duration!==offer.duration?offer.compensation:null;
+      if(price!==null&&!offer.countered&&(duration!==offer.duration||price!==offer.compensation)&&next.turn+1+duration<=next.maxTurns){
+        const counter={...offer,duration,countered:true,respondent:offer.proposerId,compensation:price,createdTurn:next.turn};
+        remainingOffers.push(counter);
+        passageEvent(next,counter,'Countered');
+        continue;
+      }
+      const reason=resp!=='ACCEPT'?(resp==='DECLINE'?'Declined':'Expired'):
+        hasTreatyBetween(next,offer.proposerId,offer.partnerId,offer.type)?'Existing agreement':
+        next.turn+offer.duration>next.maxTurns?'Too late':
+        proposer.stats.treasury<offer.compensation?'Insufficient treasury':
+        partner.stats.treasury+offer.compensation>140?'Recipient treasury full':'';
+      if(reason){passageEvent(next,offer,reason+' · no transfer');continue;}
+      passageEvent(next,offer,'Accepted · paid '+offer.compensation+' TR · T'+(next.turn+1)+'–'+(next.turn+offer.duration));
+    }
     if (resp === 'ACCEPT' && !hasTreatyBetween(next, offer.proposerId, offer.partnerId, offer.type) && proposer.stats.treasury >= offer.compensation) {
       proposer.stats.treasury = clamp(proposer.stats.treasury - offer.compensation, 0, 140);
       partner.stats.treasury = clamp(partner.stats.treasury + offer.compensation, 0, 140);
@@ -527,8 +545,9 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
         compensation: offer.compensation,
         stance: offer.stance || null,
         motionId: offer.motionId || null,
-        startTurn: next.turn,
-        expiresTurn: next.turn + def.duration,
+        ...(offer.straitId?{straitId:offer.straitId,offerId:offer.id}:{}),
+        startTurn: next.turn+(offer.straitId?1:0),
+        expiresTurn: next.turn + (offer.straitId?offer.duration:def.duration),
         status: 'ACTIVE'
       };
       next.treaties.push(treaty);
@@ -542,7 +561,7 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
       }
       pushAftermath(offer.proposerId, { category: 'TREATY', label: `${def.name} signed (${partner.code})`, deltaText: offer.compensation ? `−${offer.compensation} TR` : 'ACTIVE', reason: `Accepted by ${partner.name}; active until Turn ${treaty.expiresTurn}.`, tone: 'positive' });
       pushAftermath(offer.partnerId, { category: 'TREATY', label: `${def.name} signed (${proposer.code})`, deltaText: offer.compensation ? `+${offer.compensation} TR` : 'ACTIVE', reason: `Agreed with ${proposer.name}; active until Turn ${treaty.expiresTurn}.`, tone: 'positive' });
-      aiFeed.push(`TREATY · ${proposer.name} and ${partner.name} signed ${def.name} (${def.duration}T).`);
+      aiFeed.push(`TREATY · ${proposer.name} and ${partner.name} signed ${def.name} (${offer.straitId?offer.duration:def.duration}T).`);
     } else if (resp === 'DECLINE') {
       pushAftermath(offer.proposerId, { category: 'TREATY', label: `${def.name} declined (${partner.code})`, deltaText: 'DECLINED', reason: `${partner.name} rejected the proposed terms.`, tone: 'neutral' });
     } else if (next.turn - offer.createdTurn < 2) {
@@ -562,12 +581,16 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
     if (!def || !proposer || !partner || id === prop.partnerId) continue;
     if (!def.allowedComp.includes(prop.compensation)) continue;
     if (hasTreatyBetween(next, id, prop.partnerId, prop.type)) continue;
-    if (proposer.stats.treasury < prop.compensation) continue;
+    if (proposer.stats.treasury < prop.compensation && !(next.simulation===2&&prop.type==='PASSAGE'&&humanIds.includes(id)&&humanIds.includes(prop.partnerId))) continue;
 
     if (humanIds.includes(prop.partnerId)) {
       // Queue for human recipient on next turn
       if (!next.treatyOffers.some(o => o.proposerId === id && o.partnerId === prop.partnerId && o.type === prop.type)) {
+        const passage=next.simulation===2&&prop.type==='PASSAGE'&&humanIds.includes(id);
+        const duration=prop.duration||2;
+        if(passage&&next.turn+1+duration>next.maxTurns)continue;
         next.treatyOffers.push({
+          ...(passage?{straitId:prop.straitId||partner.homeId,duration}:{}),
           id: `OF${next.nextTreatySeq++}`,
           type: prop.type,
           proposerId: id,
@@ -577,6 +600,7 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
           motionId: prop.type === 'VOTE_COMMITMENT' ? (next.congress?.floorMotion?.id || null) : null,
           createdTurn: next.turn
         });
+        if(passage)passageEvent(next,next.treatyOffers.at(-1),'Proposed');
         pushAftermath(id, { category: 'TREATY', label: `${def.name} offered to ${partner.code}`, deltaText: 'PENDING', reason: `Awaiting ${partner.name}'s signature next turn.`, tone: 'neutral' });
       }
     } else {
@@ -624,6 +648,7 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
   // 3. Check for Treaty Breaches against executed orders this turn
   const surviving = [];
   for (const t of next.treaties) {
+    if(t.straitId&&next.turn<t.startTurn){surviving.push(t);continue;}
     if (t.status !== 'ACTIVE') continue;
     const def = TREATY_TYPE_MAP[t.type];
     const checkBreach = (actorId, otherId) => {
@@ -635,7 +660,7 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
       const hitProxy = p.orders.includes('proxy') && p.rivalId === otherId;
       const hitEsp = p.orders.includes('espionage') && p.rivalId === otherId;
       if (t.type === 'VOTE_COMMITMENT') return false;
-      if (t.type === 'PASSAGE') return hitHome || hitSanction;
+      if (t.type === 'PASSAGE') return (t.straitId?p.orders.includes('blockade')&&p.straitId===t.straitId:hitHome)||hitSanction;
       if (t.type === 'ESCORT') return hitHome || hitSanction || hitProxy;
       return hitHome || hitSanction || hitProxy || hitEsp;
     };
@@ -647,6 +672,7 @@ function resolvePhase1Diplomacy(next, plans, humanIds, addCausalNode, aiFeed, af
       if (aBroke) offenders.push([t.proposerId, t.partnerId]);
       if (bBroke) offenders.push([t.partnerId, t.proposerId]);
       for (const [offId, vicId] of offenders) {
+        if(t.straitId)passageEvent(next,t,offId+' breached · −'+def.breachCred+' credibility · −'+def.breachInf+' influence');
         const off = next.blocs[offId], vic = next.blocs[vicId];
         off.stats.cred = clamp(off.stats.cred - def.breachCred, 0, 100);
         off.stats.influence = clamp(off.stats.influence - def.breachInf, 0, 99);
@@ -990,6 +1016,7 @@ function resolvePhase1Economy(next, plans, humanIds, addCausalNode, aiFeed, afte
   // 5. Ongoing Treaty Dividends, Reliability Gain & Expiry
   const stillActive = [];
   for (const t of next.treaties) {
+    if(t.straitId&&next.turn<t.startTurn){stillActive.push(t);continue;}
     if (t.status !== 'ACTIVE') continue;
     const def = TREATY_TYPE_MAP[t.type];
     const a = next.blocs[t.proposerId], c = next.blocs[t.partnerId];
@@ -1008,6 +1035,7 @@ function resolvePhase1Economy(next, plans, humanIds, addCausalNode, aiFeed, afte
       }
     }
     if (next.turn >= t.expiresTurn) {
+      if(t.straitId)passageEvent(next,t,'Completed');
       pushAftermath(a.id, { category: 'TREATY', label: `${def.name} Expired (${c.code})`, deltaText: 'EXPIRED', reason: `Completed full term with ${c.name} without breach.`, tone: 'neutral' });
       pushAftermath(c.id, { category: 'TREATY', label: `${def.name} Expired (${a.code})`, deltaText: 'EXPIRED', reason: `Completed full term with ${a.name} without breach.`, tone: 'neutral' });
     } else {
@@ -1200,3 +1228,7 @@ export {
   resolvePhase1Diplomacy, applyPortDefenseAndTradeModifiers, portTradeBonusForStrait,
   resolvePhase1Economy, compareTieBreak, evaluateVictoryTracks, finalizeTurn15Winner
 };
+
+function passageEvent(state,terms,result){
+  (state.passageHistory??=[]).push({id:terms.offerId||terms.id,turn:state.turn,from:terms.proposerId,to:terms.partnerId,route:terms.straitId,price:terms.compensation,duration:terms.duration||terms.expiresTurn-terms.startTurn+1,result});
+}

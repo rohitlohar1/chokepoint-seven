@@ -42,8 +42,9 @@ export function turnBar(){
 
 export function nextDecision(u){
   const s=u.state;
-  const offers=(s.treatyOffers||[]).filter(o=>o.partnerId===s.humanId&&!u.treatyResponses[o.id]);
+  const offers=(s.treatyOffers||[]).filter(o=>(o.respondent||o.partnerId)===s.humanId&&!u.treatyResponses[o.id]);
   if(s.congress?.floorMotion&&!u.ballotReviewed)return {dest:'FLOOR',label:'Choose vote',tip:'Your default ballot is Aye. Choose a position before ending your turn or keep the default.'};
+  if(offers.some(o=>o.straitId||s.turn-o.createdTurn>=2))return {dest:'PORTS',label:'Reply before signing',tip:'A treaty expires this turn. Accept, counter or decline it. Silence lets the offer lapse.'};
   if(!u.pickedOrders.length)return {dest:'ORDERS',label:'Choose orders',tip:'Each turn gives you two actions. Choose a card on the world table, or review the turn to hold.'};
   if(offers.length)return {dest:'PORTS',label:'Review offers',tip:`You have ${offers.length} unanswered treaty ${offers.length===1?'offer':'offers'}. Compare terms before accepting.`};
   if(u.pickedOrders.length===1)return {dest:'ORDERS',label:'Choose second order',tip:'You have one action left. Combine two compatible orders for a bonus, or review now.'};
@@ -93,7 +94,7 @@ export function updateDesk(u){
     ${u.ult?'<span>Ultimatum · '+esc(u.intent)+' · '+u.stake+'</span>':''}
     <span>${u.pickedOrders.length===0?'You will hold both actions.':u.pickedOrders.length===1?'One action will go unused.':'Both actions assigned.'}</span>
     ${s.compromised.length?'<span>Compromised ministry · '+esc(s.compromised.join(', '))+'</span>':''}`;
-  const inbox=(s.treatyOffers||[]).filter(o=>o.partnerId===s.humanId);
+  const inbox=(s.treatyOffers||[]).filter(o=>(o.respondent||o.partnerId)===s.humanId);
   if(inbox.length){
     const unanswered=inbox.filter(o=>!u.treatyResponses[o.id]).length;
     const badge=desk.querySelector('#tab-badge-ports');
