@@ -1,8 +1,7 @@
-import {createClient} from '@supabase/supabase-js';
-
 let browserClient;
-function supabaseClient(url,key) {
+async function supabaseClient(url,key) {
   if(!url||!key)throw new Error('Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in the frontend environment.');
+  const {createClient}=await import('@supabase/supabase-js');
   browserClient ||= createClient(url,key);
   return browserClient;
 }
@@ -12,8 +11,7 @@ function supabaseClient(url,key) {
 export class RelayClient {
   constructor({onMessage,onStatus,onError,supabase,supabaseURL,supabaseKey,captchaSiteKey,
     fetcher=(...args)=>globalThis.fetch(...args),timers=globalThis,sessionId=()=>crypto.randomUUID()}) {
-    Object.assign(this,{onMessage,onStatus,onError,fetcher,timers,sessionId,captchaSiteKey});
-    this.supabase=supabase||supabaseClient(supabaseURL,supabaseKey);
+    Object.assign(this,{onMessage,onStatus,onError,fetcher,timers,sessionId,captchaSiteKey,supabase,supabaseURL,supabaseKey});
     this.generation=0;this.stopped=true;this.queue=Promise.resolve();
     this.leaveOnPageHide=()=>this.leaveRoom();
   }
@@ -28,6 +26,8 @@ export class RelayClient {
     this.controller=new AbortController();this.queue=Promise.resolve();
   }
   async authenticate(generation) {
+    this.supabase ||= await supabaseClient(this.supabaseURL,this.supabaseKey);
+    if(!this.active(generation))return;
     let {data,error}=await this.supabase.auth.getSession();
     if(error)throw error;
     if(!data.session) {

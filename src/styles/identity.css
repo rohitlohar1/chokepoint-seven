@@ -1,5 +1,5 @@
 .titleArt {position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none}
-.titleArt canvas {position:absolute;width:max(calc(100vw + 24px),calc(177.684dvh + 24px));aspect-ratio:1672/941;left:62%;top:50%;transform:translate(-62%,-50%);background:url(/passage.png) center/cover}
+.titleArt canvas {position:absolute;width:max(calc(100vw + 24px),calc(177.684dvh + 24px));aspect-ratio:1672/941;left:62%;top:50%;transform:translate(-62%,-50%);background:url(/passage.webp) center/cover}
 .titleArt::after {content:'';position:absolute;inset:0;background:linear-gradient(0deg,#060a0ee6,transparent 26%),linear-gradient(90deg,#050809bf,transparent 65%)}
 @media(max-width:800px) {
   .titleArt canvas {width:max(calc(100vw + 48px),calc(124.38dvh + 24px));top:-8px;left:80%;transform:translateX(-80%)}
@@ -34,7 +34,7 @@ svg.crest {
 :is(.standing-row,#summit-rows-slot,.resolution-page) .crest {width:24px;height:24px;padding:2px}
 #app .assembly .p1-desk-tab[aria-selected=true] {background:linear-gradient(90deg,var(--field),transparent)}
 #app .session-report {border-top-color:var(--nation)}
-.film.office {background:linear-gradient(90deg,#080c0efa, #0d101294 44%,#0d10122b 73%),linear-gradient(transparent 70%,#080c0ef5),url(/office.png) center/cover}
+.film.office {background:linear-gradient(90deg,#080c0efa, #0d101294 44%,#0d10122b 73%),linear-gradient(transparent 70%,#080c0ef5),url(/office.webp) center/cover}
 .film .stations {position:relative;width:100%;max-width:1560px;display:grid;grid-template-columns:minmax(360px,44%) minmax(245px,24%);justify-content:space-between;align-items:center;gap:24px}
 .stations section {padding:clamp(16px,2vw,34px);background:linear-gradient(130deg,var(--field),#101516f5 48%);border:1px solid var(--line);border-top:3px solid var(--nation)}
 .stations .advantage,.office-tools button {display:flex;align-items:center;gap:16px}

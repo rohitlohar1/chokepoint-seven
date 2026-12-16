@@ -189,7 +189,7 @@ export function createFieldGuide(u,patchTable){
         requestAnimationFrame(()=>{if(current()===key&&!seen.has(key))open(key)});
       }
     },
-    reset(){active=false;seen.clear()},
+    reset(){modal.close();original=null;active=false;seen.clear()},
     get open(){return modal.open}
   };
 }

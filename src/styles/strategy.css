@@ -2,7 +2,7 @@
 #app .strategy {
   --ember:#ff6838;--brass:#ffc08b;--ink:#241e18;--ivory:#fff2db;--dust:#c6bdb0;
   --rule:#e7ca9b30;--card:#191b19ed;--tag:600 11px/1.45 'IBM Plex Mono',monospace;
-  background:linear-gradient(#0c1010cf,#100e0bf5),url(/office.png) center/cover;
+  background:linear-gradient(#0c1010cf,#100e0bf5),url(/office.webp) center/cover;
   color:var(--ivory);height:100dvh;max-height:100dvh;overflow:hidden;display:flex;flex-direction:column;
 }
 .strategy * {scrollbar-color:#79533e #171717;scrollbar-width:thin}
@@ -60,14 +60,14 @@
 .strategy #slip-pane-STAGED {overflow:visible!important}
 .strategy #slip-pane-CABINET>div:nth-child(2){grid-template-columns:1fr!important}
 .strategy [data-rp] {padding:5px!important;display:grid!important;grid-template-columns:44px auto;align-items:center;text-align:left;column-gap:9px!important;background:#ffffff05!important;border-color:var(--rule)!important}
-.strategy .minister-photo {width:44px;height:42px;grid-row:span 2;background:url(/ministers.png) 0 0/600% 400%}
+.strategy .minister-photo {width:44px;height:42px;grid-row:span 2;background:url(/ministers.webp) 0 0/600% 400%}
 .strategy [data-rp]>span:first-of-type {color:var(--brass)!important;font:var(--tag)!important}
 .strategy [data-rp]>span:last-of-type {font-size:13px!important}
 .strategy [data-rp]:hover,.strategy [data-rp][aria-pressed=true] {background:#442317!important;border-color:var(--ember)!important}
 .strategy [data-act=seal-transmit] {background:var(--ember)!important;color:#180e08!important;padding-inline:16px;text-transform:uppercase;font-size:14px}
 .strategy [data-act=seal-transmit]:hover {background:var(--ivory)!important}
 .strategy .table-center-col {background:#0d100f52}
-.desk-title {flex:none;padding:clamp(16px,2vw,34px);background:linear-gradient(90deg,#100f0ef5 4%,#1113118c 50%,#16191426),url(/passage.png) center 45%/cover}
+.desk-title {flex:none;padding:clamp(16px,2vw,34px);background:linear-gradient(90deg,#100f0ef5 4%,#1113118c 50%,#16191426),url(/passage.webp) center 45%/cover}
 .desk-title h1 {font:normal clamp(34px,3.4vw,66px)/1.1 Georgia,serif;letter-spacing:-.045em;margin:6px 0 0}
 .desk-title small {font:var(--tag);color:var(--brass);letter-spacing:.18em;text-transform:uppercase}
 .strategy[data-section=ORDERS] .desk-title {display:none}

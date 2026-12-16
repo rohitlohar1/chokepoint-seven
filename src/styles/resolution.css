@@ -165,7 +165,7 @@
 @media (min-width:1040px) and (max-height:800px) { .resolution-map-scene { max-width:460px; } }
 
 #app :is(.session-report,.resolution-page) {
-  color:#f7efdb;background:linear-gradient(#0e1214de,#0e1214fa),url(/assembly.png) center/cover;
+  color:#f7efdb;background:linear-gradient(#0e1214de,#0e1214fa),url(/assembly.webp) center/cover;
   scrollbar-color:#805b46 #191d1d;
 }
 .session-report {border-top:4px solid #ff6838}

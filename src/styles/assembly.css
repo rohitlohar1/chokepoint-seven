@@ -2,7 +2,7 @@
 #app .assembly {
   --gold:var(--warm);--rule:var(--line);--brass:var(--warm);--ember:var(--fire);
   --card:var(--surface);--dust:var(--muted);--ivory:var(--paper);
-  background:linear-gradient(#0e1214e8,#0e1214fa),url(/office.png) center/cover;
+  background:linear-gradient(#0e1214e8,#0e1214fa),url(/office.webp) center/cover;
 }
 .assembly #table-defcon-glow {display:none}
 .assembly>header {height:68px!important;background:var(--base);border-bottom:1px solid var(--rule)!important}
@@ -30,8 +30,8 @@
 .assembly .turn-advice p {color:var(--dust);font-size:14px;line-height:1.5;margin:0}
 .assembly:not([data-view="0"]) .table-left-rail,.assembly:not([data-view="2"]) .table-right-rail,.assembly:not([data-view="1"]) .table-center-col {display:none}
 .assembly .table-center-col {background:transparent}
-.assembly .desk-title {padding:clamp(14px,2vh,24px) 2.4%;background:linear-gradient(90deg,#101314 1%,#101314d4 30%,transparent),url(/passage.png) 50% 43%/cover;border-bottom:1px solid var(--rule)}
-.assembly[data-section=CONGRESS] .desk-title {background-image:linear-gradient(90deg,#101314 1%,#101314b0 32%,transparent 76%),url(/assembly.png);background-position:center 42%}
+.assembly .desk-title {padding:clamp(14px,2vh,24px) 2.4%;background:linear-gradient(90deg,#101314 1%,#101314d4 30%,transparent),url(/passage.webp) 50% 43%/cover;border-bottom:1px solid var(--rule)}
+.assembly[data-section=CONGRESS] .desk-title {background-image:linear-gradient(90deg,#101314 1%,#101314b0 32%,transparent 76%),url(/assembly.webp);background-position:center 42%}
 .assembly .desk-title small {display:none}
 .assembly .desk-title h1 {margin:0;font-size:clamp(32px,2.8vw,50px);font-weight:400}
 .assembly .desk-title p {margin:8px 0 0;color:#f2e7d3;font:15px/1.4 Archivo,sans-serif;text-shadow:0 1px 4px black}

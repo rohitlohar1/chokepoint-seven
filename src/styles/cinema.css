@@ -12,7 +12,7 @@
   --type:700 clamp(10px,.83vw,14px)/1.4 'IBM Plex Mono',monospace;
   position:relative; isolation:isolate; box-sizing:border-box; height:100dvh; overflow:auto;
   display:flex; flex-direction:column; gap:18px; padding:0 5vw; color:var(--paper);
-  background:linear-gradient(100deg,#0a1014fa,#0a1014d9),url(/office.png) center/cover;
+  background:linear-gradient(100deg,#0a1014fa,#0a1014d9),url(/office.webp) center/cover;
   font:500 clamp(14px,1.02vw,18px)/1.4 Archivo,Arial,sans-serif;
 }
 .film *, .film *::before,.film *::after {box-sizing:border-box}
@@ -59,9 +59,9 @@
 .film .orb {height:clamp(230px,43vh,610px);width:100%;position:relative}
 .film .candidates {grid-template-columns:repeat(6,minmax(0,1fr))}
 .film .candidates button {padding:6px;text-align:center;font-size:clamp(12px,1vw,18px)}
-.film .portrait {display:block;aspect-ratio:1;background:url(/ministers.png) 0 0/600% 400%;margin-bottom:10px}
+.film .portrait {display:block;aspect-ratio:1;background:url(/ministers.webp) 0 0/600% 400%;margin-bottom:10px}
 .film article {padding:20px;border-left:3px solid var(--fire);background:#080b0c99}
-.film.cable,.film.review,.film.phone,.film.files {background:linear-gradient(90deg,#05070793,#080b0df5 58%),url(/office.png) center/cover}
+.film.cable,.film.review,.film.phone,.film.files {background:linear-gradient(90deg,#05070793,#080b0df5 58%),url(/office.webp) center/cover}
 .film .paper {padding:clamp(22px,3.5vw,65px);background:linear-gradient(115deg,#ede1c4,#fff6db 60%,#dac8a6);color:#2b2019;font:clamp(17px,1.38vw,26px)/1.45 Georgia,serif;box-shadow:0 20px 50px #0006}
 .film .paper label {color:#a1351e;border-block:1px solid #a1351e;padding:10px 0}
 .film .option {display:block;width:100%;margin:10px 0;overflow:auto}
@@ -74,7 +74,7 @@
 .film #counterpart {margin-left:10px}
 .film .orders button {padding:10px}
 .film .orders em {margin:0 0 5px}
-.film.broadcast,.film.news {background:linear-gradient(0deg,#080e11 3%,#081014d6 35%,transparent),url(/passage.png) center/cover}
+.film.broadcast,.film.news {background:linear-gradient(0deg,#080e11 3%,#081014d6 35%,transparent),url(/passage.webp) center/cover}
 .film .bulletin {margin:auto 0 2vh}
 .film .bulletin label {background:#c53517;color:white;padding:10px;width:max-content;max-width:100%}
 .film .bulletin h2 {max-width:980px;font-size:clamp(32px,4.4vw,84px)}
@@ -115,7 +115,7 @@
 
 
 .film.setup,.film.multi,.film.handover {
-  background:linear-gradient(100deg,#090e10f7,#101616bf),url(/assembly.png) center/cover;
+  background:linear-gradient(100deg,#090e10f7,#101616bf),url(/assembly.webp) center/cover;
 }
 .film .setup-page {max-width:1110px}
 .film .setup-page .split {align-items:start;gap:clamp(24px,5vw,80px);grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -176,3 +176,6 @@
  .film .route-tools button,.film .report button {white-space:normal}
  .film .relay-match-status {gap:5px;overflow-wrap:anywhere}
 }
+.map-loading {position:absolute;inset:0;display:grid;place-items:center;color:#ffdb9d;font:600 15px Archivo,sans-serif}
+.map-loading ~ .orb-pins {visibility:hidden}
+.logbook input {display:block;width:100%;box-sizing:border-box;margin:8px 0 16px;padding:12px;background:#0f100f;color:inherit;border:1px solid #786950;border-radius:6px;font:inherit}

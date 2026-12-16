@@ -21,7 +21,7 @@ import {
 } from './ui/phase1-panels.js';
 import { renderCongressPane, renderDoctrineSpecialistsPane } from './ui/phase2-panels.js';
 import { renderCampaignPane, renderDebriefChronicle } from './ui/phase3-panels.js';
-import { mountTacticalGlobe } from './ui/globe3d.js';
+import { mountTacticalGlobe } from './ui/scenes.js';
 import {
   renderTutorialModal, renderLiveCoachBar, markTutorialSeen,
   disposeTutorialGlobe, getTourKeyForContext, getSectionSteps
@@ -396,7 +396,7 @@ function connectRoom() {
         if(!UI.matchState){initialiseRoomMatch(msg);setPlayerView(nationId);render();}
         UI.relayLocked=msg.players.find(p=>p.nationId===nationId)?.submitted||false;syncRelayControls();syncRelaySocial();
       }else if(msg.type==='TURN_READY') {
-        document.querySelector('dialog.logbook')?.close();
+        document.querySelector('dialog.logbook[open]')?.close();
         clearDraft();applyEntry(msg.entry);setPlayerView(nationId);UI.relayLocked=false;UI.resTierIdx=0;UI.resTab='BRIEFING';render();
         if(msg.entry.phase==='ORDERS'){const leaders=friendStandings(UI.room,UI.matchState).filter(p=>p.rank===1);queueRelayToast(`Turn ${msg.entry.turn}: ${leaders.map(p=>p.name).join(' & ')} ${leaders.length>1?'share the crown':'leads the friends’ table'}. ${Math.round(leaders[0]?.power||0)} power.`);}
         relay.send({type:'HASH_ACK',turn:msg.entry.turn,phase:msg.entry.phase,nationId,stateHash:Engine.computeStateHash(UI.matchState)});
@@ -415,8 +415,29 @@ function connectRoom() {
   UI.relayStatus='CONNECTING';showRelayConnection();
   relay.connect(relayURL,{simulation:2,pauseOnMiss:UI.cadence==='2M'&&!!UI.pauseOnMiss,intent:UI.roomIntent,roomId:UI.roomCode,preferredNationId:nationId,displayName:UI.displayName,token,seed:Number(UI.seedInput)||20261208,cadence:UI.cadence,difficulty:UI.difficulty,maxTurns:UI.campaignTurns,scenarioId:UI.scenarioId,cabinet:{...UI.cabinetDraft},rules:exportRules(),rulesHash:Engine.computeStateHash(exportRules())});
 }
+function askPlayer(title,message,action,initial){
+  const dlg=document.createElement('dialog');
+  dlg.className='logbook';
+  dlg.setAttribute('aria-label',title);
+  dlg.innerHTML=`<form method="dialog">
+    <h2>${escapeHTML(title)}</h2><p>${escapeHTML(message)}</p>
+    ${initial===undefined?'':'<label>Save name<input maxlength="40" required autofocus></label>'}
+    <button value="accept">${escapeHTML(action)}</button>
+    <button value="cancel" formnovalidate ${initial===undefined?'autofocus':''}>Cancel</button>
+  </form>`;
+  const input=dlg.querySelector('input');
+  if(input)input.value=initial.slice(0,40);
+  document.body.append(dlg);
+  dlg.showModal();
+  input?.select();
+  return new Promise(resolve=>dlg.addEventListener('close',()=>{
+    dlg.remove();
+    resolve(dlg.returnValue==='accept'?(input?input.value.trim():true):null);
+  },{once:true}));
+}
+
 function showBook(title,body){
-  document.querySelector('dialog.logbook')?.close();
+  document.querySelector('dialog.logbook[open]')?.close();
   const dlg=document.createElement('dialog');
   dlg.className='logbook';dlg.setAttribute('aria-label',title);
   dlg.innerHTML=`<form method="dialog"><button autofocus>Close ×</button></form><h2>${escapeHTML(title)}</h2>${body}`;
@@ -682,7 +703,7 @@ function mountCableShell() {
           <span class="mono" style="font-size:11px;font-weight:600;background:${def.color};color:#0e1214;padding:5px 9px">${def.label}</span>
         </div>
       </header>
-      ${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}
+      ${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.light?'2D':UI.mapViewMode) : ''}
 
       <main class="cable-shell">
         <section aria-label="Intelligence dossier" style="min-width:0;min-height:0;padding:18px 22px 18px 26px;display:flex;flex-direction:column;overflow:hidden">
@@ -822,7 +843,7 @@ function mountTableShell() {
           </div>
         </div>
       </header>
-      <div id="table-coach-slot">${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : ''}</div>
+      <div id="table-coach-slot">${UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.light?'2D':UI.mapViewMode) : ''}</div>
 
       <div class="table-body-grid">
         ${operationsNav(me)}
@@ -1269,12 +1290,13 @@ function patchTableScreen() {
   }
   if (!is3D) syncChart(chart, scroller, UI.selectedStrait);
   document.querySelectorAll('[data-map-view]').forEach(b => {
-    b.setAttribute('aria-pressed', String(b.dataset.mapView === UI.mapViewMode));
+    b.setAttribute('aria-pressed', String(b.dataset.mapView === (is3D?'3D':'2D')));
   });
   if (is3D && UI.tableTab === 'ORDERS') {
     if (!tableGlobe && $('table-globe-host')) {
       tableGlobe = mountTacticalGlobe($('table-globe-host'), {
         compact: false,
+        onUnavailable(){UI.mapViewMode='2D';patchTableScreen();},
         autoSpin: false,
         onProject: points => layoutPins($('globe-pins'), points),
         selectedStrait: UI.selectedStrait,
@@ -1303,7 +1325,7 @@ function patchTableScreen() {
 
   // Coach bar update
   if ($('table-coach-slot')) {
-    $('table-coach-slot').innerHTML = UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.mapViewMode) : '';
+    $('table-coach-slot').innerHTML = UI.coachActive ? renderLiveCoachBar(s, UI.tableTab, UI.light?'2D':UI.mapViewMode) : '';
   }
 
   // Order slip drawer tabs (CABINET | ULTIMATUM | STAGED)
@@ -1854,7 +1876,7 @@ function toggleOrder(id) {
   patchTableScreen();
 }
 
-document.body.addEventListener('click', (e) => {
+document.body.addEventListener('click', async (e) => {
   if (e.target.closest?.('.tut-click-shield')) {
     Sound.click(); UI.showTutorial = false; markTutorialSeen(); renderTourModal(); return;
   }
@@ -1866,6 +1888,7 @@ document.body.addEventListener('click', (e) => {
     return;
   }
   if (d.mapView) {
+    if(UI.light&&d.mapView==='3D')return showToast('Turn off lightweight graphics in Settings to use the globe.');
     Sound.click();UI.mapViewMode=d.mapView;
     try{localStorage.setItem('chokepoint-settings',JSON.stringify({still:UI.still,large:UI.large,light:UI.light,mapViewMode:UI.mapViewMode}));}catch{}
     return patchTableScreen();
@@ -2056,7 +2079,7 @@ document.body.addEventListener('click', (e) => {
   switch (d.act) {
     case 'home':
       btn.closest('dialog')?.close();saveDraft();
-      if(UI.mode==='HOTSEAT'&&Object.keys(UI.matchSubmissions).length&&!confirm('Only completed rounds are saved. Leave and restart this round?'))break;
+      if(UI.mode==='HOTSEAT'&&Object.keys(UI.matchSubmissions).length&&!await askPlayer('Leave this round?','Only completed rounds are saved. This round will restart when you return.','Leave round'))break;
       UI.privateDrafts=null;UI.coveredView=null;UI.seatNames={};clearTimeout(clockTick);deadline=null;fieldGuide.reset();cinema.home();Sound.click(); relay?.disconnect();relay=null;roomHub.reset();clearTimeout(relayToastTimer);relayToastTimer=null;relayToastQueue=[];$('relay-status')?.remove();UI.room=null;UI.matchState=null;UI.state=null;UI.handover=null;UI.matchSubmissions={};UI.lobbyStep='BLOC';MOUNTED_SCREEN='';UI.savedMeta=Storage.load()?.state;render();break;
     case 'toggle-room-hub':if(!roomHub.open&&relay?.ready)relay.sync();roomHub.toggle();break;
     case 'room-setup':
@@ -2085,7 +2108,7 @@ document.body.addEventListener('click', (e) => {
       const a=document.createElement('a');a.href=url;a.download='room-report.txt';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);break;
     }
     case 'retire':
-      if(confirm('Retire permanently? Any sealed action stands. AI takes future turns.')){relay.send({type:'RETIRE'});btn.closest('dialog').close();}
+      if(await askPlayer('Retire permanently?','Any sealed action stands. AI takes future turns.','Retire')&&btn.isConnected&&relay?.ready){relay.send({type:'RETIRE'});btn.closest('dialog').close();}
       break;
     case 'record':showResult();break;
     case 'copy-recap':{
@@ -2097,9 +2120,17 @@ document.body.addEventListener('click', (e) => {
     }
     case 'rematch':relay.send({type:'REMATCH',intent:d.mode}).then(ok=>{if(ok&&UI.state?.phase==='DEBRIEF')showResult();});break;
     case 'new-round':btn.closest('dialog').close();nextGame(d.mode);break;
-    case 'manage-seat':
-      if(confirm(`${d.command==='TRANSFER_HOST'?'Transfer hosting to':'Release the seat of'} ${BLOC_MAP[d.nation].name}?`))relay.send({type:d.command,nationId:d.nation});
+    case 'manage-seat':{
+      const player=UI.room.players.find(p=>p.nationId===d.nation);
+      if(!player)break;
+      const action=d.command==='TRANSFER_HOST'?'Transfer hosting':'Release seat';
+      if(!await askPlayer(action,btn.textContent.trim()+'?',action))break;
+      const current=UI.room?.players.find(p=>p.nationId===d.nation);
+      if(relay?.ready&&current?.playerId===player.playerId&&current.connected===player.connected)
+        relay.send({type:d.command,nationId:d.nation});
+      else showToast('The seat changed. Check the lobby and try again.');
       break;
+    }
     case 'edit-match':{
       const r=UI.room;
       const choices=(label,id,list,value)=>`<p>${label}</p><game-dropdown id="${id}" aria-label="${label}">${list.map(([k,name])=>`<option value="${k}" ${value===k?'selected':''}>${name}</option>`).join('')}</game-dropdown>`;
@@ -2175,7 +2206,7 @@ document.body.addEventListener('click', (e) => {
       UI.state = Engine.createInitialState(UI.seedInput, chosen.id, 'Standard', 'SOLO', { ...UI.cabinetDraft }, { maxTurns: 15, scenarioId: 'STANDARD' });
       UI.cableOptKey = 'B'; UI.pickedOrders = ['pact', 'escort']; UI.redPhonePick = null;
       UI.selectedStrait = chosen.homeId; UI.selectedRival = 'EAR';
-      UI.tableTab = 'ORDERS'; UI.mapViewMode = '3D'; UI.slipTab = 'CABINET';
+      UI.tableTab = 'ORDERS'; UI.slipTab = 'CABINET';
       resetPhase1Drafts(UI.state);
       UI.defconPreview = null; Storage.save(UI.state); render(); break;
     }
@@ -2199,7 +2230,7 @@ document.body.addEventListener('click', (e) => {
     case 'import': $('file-import-lobby')?.click(); break;
     case 'load-data-json': $('file-data-json')?.click(); break;
     case 'duplicate':{
-      const name=prompt('Name this copy. The autosave stays separate.',d.slot?d.slot+' copy':'');
+      const name=await askPlayer('Save a copy','The autosave stays separate.','Save copy',d.slot?d.slot+' copy':'');
       if(name){Storage.duplicate(name,d.slot);render();}
       break;
     }
@@ -2414,7 +2445,7 @@ $('app').addEventListener('change', async (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if(fieldGuide.open||cinema.key(e))return;
+  if(document.querySelector('dialog[open]')||fieldGuide.open||cinema.key(e))return;
   if(e.key==='Escape'&&!UI.showTutorial&&UI.state?.phase==='TABLE'&&document.querySelector('#app .strategy')){
     setDeskView(1);return;
   }
@@ -2474,8 +2505,9 @@ window.addEventListener('DOMContentLoaded', async () => {
   try{UI.cadence=localStorage.getItem('chokepoint-cadence')||'24H';UI.displayName=localStorage.getItem('chokepoint-display-name')||'';}catch{}
   const roomParam=new URLSearchParams(location.search).get('room');if(roomParam&&/^[A-Z0-9-]{1,40}$/.test(roomParam)){UI.roomIntent='JOIN';UI.roomCode=roomParam;UI.mode='RELAY';}
   try {
-    const resp = await fetch('./chokepoint-data.json', { cache: 'no-store',signal:AbortSignal.timeout(3000) });
-    if (resp.ok) { const cfg = await resp.json(); applyExternalData(cfg); }
+    const cfg=await window.chokepointRules;
+    delete window.chokepointRules;
+    if(cfg)applyExternalData(cfg);
   } catch {}
   repairCabinetDraft();
   UI.baseRulesHash=Engine.computeStateHash(exportRules());

@@ -122,7 +122,7 @@
 
 .relay-page {
   color:#f7efdb;border-color:#ff6838;
-  background:linear-gradient(105deg,#0a1014f2,#0e1214d9),url(/assembly.png) center/cover fixed;
+  background:linear-gradient(105deg,#0a1014f2,#0e1214d9),url(/assembly.webp) center/cover fixed;
 }
 .relay-header {background:#0e1214db}
 .relay-brand {display:flex;gap:12px;align-items:center}

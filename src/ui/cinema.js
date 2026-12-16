@@ -3,10 +3,9 @@ import { layoutPins } from './atlas.js';
 import { mountHarbor } from './harbor.js';
 import { colors, crest, passage } from './identity.js';
 import { setDeskView, nextDecision, icon } from './strategy-desk.js';
-import { mountShip } from './desk-ship.js';
 import { SYNERGIES, SCENARIOS_DEF, SCENARIO_MAP, CAMPAIGN_PRESETS_DEF, BLOCS_DEF, BLOC_MAP, MINISTRIES_DEF, MINISTER_MAP, CRISIS_DECK, ORDERS_DEF, ORDER_MAP, STRAITS_DEF, STRAIT_MAP } from '../game/data.js';
 import { Engine } from '../game/engine.js';
-import { mountTacticalGlobe } from './globe3d.js';
+import { mountTacticalGlobe, mountShip } from './scenes.js';
 import { escapeHTML as esc, cadenceLabel } from './relay-room.js';
 import '../styles/cinema.css';
 import '../styles/identity.css';
@@ -23,7 +22,7 @@ const list = (items,fn) => items.map(fn).join('');
 function titleScreen(u, sound) {
   const clock = new Date().toISOString().slice(11,16);
   return `<div class="titleArt" aria-hidden="true"><canvas></canvas></div>
-    <header><strong>${mark} <span>Maritime Command</span></strong>${button('prefs','Settings','audio')}${button('audio', sound.isMuted()?'Sound off':'Sound on','audio')}</header>
+    <header><strong>${mark} <span>Maritime Command</span></strong>${button('prefs','Settings','settings')}${button('audio', sound.isMuted()?'Sound off':'Sound on','audio')}</header>
     <main class="titles">
       <h1><svg viewBox="0 0 600 110" role="img" aria-label="Chokepoint"><text x="0" y="99" textLength="592" lengthAdjust="spacingAndGlyphs">CHOKEPOINT</text></svg></h1>
       <div class="tag">A game of global power</div>
@@ -46,7 +45,7 @@ const passageNotes={
   natl:'A transatlantic crossing shared by the Americas Compact and the Eurasian Directorate.'
 };
 
-function worldExplorer(lane){
+function worldExplorer(lane,showGlobe){
   const route=STRAIT_MAP[lane];
   const nations=BLOCS_DEF.filter(b=>b.homeId===lane);
   return `<main class="explorer"><section>
@@ -58,8 +57,8 @@ function worldExplorer(lane){
     ${list(nations,b=>button('startat-'+BLOCS_DEF.indexOf(b),`${crest(b.id)}<span>${esc(b.name)}<small>${esc(b.passive)}</small></span> ↗`,'start-here'))}
   </section>
   <div class="atlas-model">${mapHost}
-    <div class="atlas-tools">${button('zoom-out','−')}${button('zoom-reset','Recenter')}${button('zoom-in','+')}</div>
-    <small>Drag to rotate · Scroll or pinch to zoom</small>
+    ${showGlobe?`<div class="atlas-tools">${button('zoom-out','−')}${button('zoom-reset','Recenter')}${button('zoom-in','+')}</div>
+    <small>Drag to rotate · Scroll or pinch to zoom</small>`:'<small>Choose a passage to see its trade and nations.</small>'}
   </div></main>`;
 }
 
@@ -240,7 +239,7 @@ function orders(u){
   const s=u.state, lane=s.straits[u.selectedStrait], pair=Engine.comboFor(...u.pickedOrders);
   return `<main class="split"><section class="nation">${mapHost}
     <div class="grid routes">${list(u.sortTrade?[...STRAITS_DEF].sort((a,b)=>s.straits[b.id].trade-s.straits[a.id].trade):STRAITS_DEF,x=>button('lane-'+x.id,passage(x.id)+esc(x.title)+'<small>'+esc(s.straits[x.id].status)+' · '+s.straits[x.id].trade+'</small>','',x.id===(u.inspected||lane.id)))}</div>
-    <div class="row">${button('sort',u.sortTrade?'Default order':'Sort by trade')}${button('projection',u.mapViewMode==='3D'?'Chart':'Globe')}</div>
+    <div class="row">${button('sort',u.sortTrade?'Default order':'Sort by trade')}${u.light?'':button('projection',u.mapViewMode==='3D'?'Chart':'Globe')}</div>
     ${inspection(u)}
     </section><section><label>World table　 /　${esc(STRAIT_MAP[lane.id].title)}　·　Trade ${lane.trade}</label>
     <h1>Issue orders</h1>
@@ -349,7 +348,7 @@ export function createCinema(u,sound,render,disposeLegacy,{storage,newRelayRoomC
     if(!same&&view==='review')sound.cue('stamp');
     const stats=s?.blocs[s.humanId].stats;
     const views={
-      explore:[()=>worldExplorer(explored),button('title','← Menu'),`<div class="atlas-pages">${button('step-prev','← Previous')}${button('step-next','Next passage →','primary')}</div>`],
+      explore:[()=>worldExplorer(explored,u.mapViewMode==='3D'&&!u.light),button('title','← Menu'),`<div class="atlas-pages">${button('step-prev','← Previous')}${button('step-next','Next passage →','primary')}</div>`],
       setup:[()=>setup(u,storage),button(u.mode==='SOLO'?'title':'multi','← Back'),button('proceed',joining(u)&&!u.roomPreview?'Find room →':joining(u)&&u.roomPreview.ownNation?'Rejoin room →':u.mode==='HOTSEAT'?'Choose nations →':'Choose a nation →','primary')],
       nations:[nations,button('settings',u.mode==='SOLO'?'Advanced setup':'← Match settings'),u.mode==='HOTSEAT' && u.hotseatIds.length<2?'<button class="primary" disabled>Choose at least two nations</button>':action('go-cabinet','Choose cabinet →')],
       cabinet:[cabinet,action('back-bloc','← Nations',''),action('launch',u.mode==='RELAY'?'Enter room →':u.privateDrafts?'Confirm cabinet →':'Begin campaign →')],
@@ -366,9 +365,9 @@ export function createCinema(u,sound,render,disposeLegacy,{storage,newRelayRoomC
       prefs:[()=>`<main class="report"><label>Presentation</label><h1>Settings</h1>
         ${button('audio',sound.isMuted()?'Sound off':'Sound on','option')}
         ${button('still','Static harbor & reduced motion','option',u.still)}
-        ${button('light','Lightweight graphics','option',u.light)}
+        ${button('light','Lightweight graphics · 2D charts','option',u.light)}
         ${button('large','Large text','option',u.large)}
-        ${button('projection',u.mapViewMode==='3D'?'Map · 3D globe':'Map · Chart & routes','option')}</main>`,'',button('title','← Main menu')],
+        ${u.light?'':button('projection',u.mapViewMode==='3D'?'Map · 3D globe':'Map · Chart & routes','option')}</main>`,'',button('title','← Main menu')],
       guide:[()=>`<main class="report"><label>Field manual</label><h1>How to play</h1><p>Keep your nation stable and compete for power over ${u.campaignTurns} turns. Check Victory mandates in State dossiers for scoring.</p><p>Choose a nation and cabinet. Each morning, read the cable and send one response. The projected numbers show its immediate impact.</p><p>At the world table choose a route, a counterpart and up to two orders. Use the cabinet line for an extra directive. Review and sign to end the turn.</p><p>Start a guided campaign for a walkthrough of the controls. Choose Strategy desk in the situation room to tour all seven tabs.</p></main>`,button('setup','Advanced setup'),'<button class="guided-start" data-guide-start data-scene="new">Guided campaign →</button>']
     };
     const [body,left,right]=views[view]||[];
@@ -410,7 +409,7 @@ export function createCinema(u,sound,render,disposeLegacy,{storage,newRelayRoomC
         const pins=document.createElement('div');
         pins.className='orb-pins';
         pins.innerHTML=`<svg class="leaders" aria-hidden="true"></svg>${list(STRAITS_DEF,st=>`<button data-scene="sea-${st.id}" data-pick-strait="${st.id}" class="sea-name">${esc(st.title)}</button>`)}`;
-        globe=mountTacticalGlobe(host,{selectedStrait:lane,autoSpin:false,onProject:points=>layoutPins(pins,points),onPickStrait:id=>{
+        globe=mountTacticalGlobe(host,{onUnavailable(){u.mapViewMode='2D';clear();render();},selectedStrait:lane,autoSpin:false,onProject:points=>layoutPins(pins,points),onPickStrait:id=>{
           if(view==='passageReport')reportLane=id;
           else if(view==='explore')explored=id;
           else if(s)u.inspected=id;
